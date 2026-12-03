@@ -5,6 +5,7 @@ import '../../core/money/money.dart';
 import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/store.dart';
+import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../planning/planning_forms.dart';
 
@@ -13,7 +14,7 @@ class DebtsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(storeProvider);
-    int repaid(String id) => s.txs.where((t) => t.debtId == id && t.isConfirmed).fold(0, (a, t) => a + t.amount);
+    int repaid(String id) => repaidOn(s, id);
     final total = s.debts.fold(0, (a, d) => a + d.principal - repaid(d.id));
     return ScreenScaffold(
       title: 'Dettes',
@@ -22,14 +23,25 @@ class DebtsScreen extends ConsumerWidget {
         Text('Reste à rembourser', style: tt(context).labelMedium),
         Text(fcfa(total), style: tt(context).displayMedium),
         const SizedBox(height: Space.sm),
-        Text('Chaque remboursement est compté une seule fois, comme sortie liée à la dette.', style: tt(context).bodyMedium),
+        Text('Chaque remboursement est compté une seule fois, comme sortie liée à la dette. Touchez une dette pour la rembourser.',
+            style: tt(context).bodyMedium),
         const SizedBox(height: Space.xl),
+        if (s.debts.isEmpty)
+          Panel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Aucune dette suivie', style: tt(context).titleMedium),
+              Text('Prêt, avance d\'un proche, achat à crédit : EPARNIO rappelle les échéances.', style: tt(context).bodyMedium),
+              const SizedBox(height: Space.md),
+              FilledButton(onPressed: () => showNewDebt(context), child: const Text('Ajouter une dette')),
+            ]),
+          ),
         for (final (i, d) in s.debts.indexed)
           FlipIn(
             index: i,
             child: Padding(
               padding: const EdgeInsets.only(bottom: Space.md),
               child: Panel(
+                onTap: () => _actions(context, ref, d),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     const IconBubble(Icons.event_repeat_rounded, color: Tone.rose),
@@ -58,3 +70,20 @@ class DebtsScreen extends ConsumerWidget {
     );
   }
 }
+
+void _actions(BuildContext context, WidgetRef ref, Debt d) => showActions(context, d.creditor, [
+      (Icons.payments_outlined, 'Enregistrer un remboursement', () => showRepayDebt(context, d), false),
+      (Icons.edit_outlined, 'Modifier', () => showEditDebt(context, d), false),
+      (
+        Icons.archive_outlined,
+        'Archiver',
+        () async {
+          final ok = await confirmArchive(context,
+              title: 'Archiver « ${d.creditor} » ?',
+              body: 'Elle disparaît de la liste et des rappels. Ses remboursements restent dans vos opérations.',
+              action: 'Archiver');
+          if (ok) ref.read(storeProvider.notifier).archiveDebt(d.id);
+        },
+        true,
+      ),
+    ]);

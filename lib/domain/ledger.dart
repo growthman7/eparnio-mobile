@@ -41,6 +41,7 @@ abstract final class Ledger {
     final m = <String, int>{};
     for (final t in txs) {
       if (t.kind != TxKind.expense || !t.isConfirmed || t.date.isBefore(from) || !t.date.isBefore(to)) continue;
+      if (t.debtId != null) continue; // a repayment counts against the debt, not a spending category
       final k = t.categoryId ?? 'other';
       m[k] = (m[k] ?? 0) + t.amount;
     }

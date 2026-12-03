@@ -22,8 +22,52 @@ Future<void> _sheet(BuildContext context, Widget child) => showModalBottomSheet(
     );
 
 Future<void> showNewGoal(BuildContext context) => _sheet(context, const _GoalSheet());
+Future<void> showEditGoal(BuildContext context, Goal g) => _sheet(context, _GoalSheet(goal: g));
 Future<void> showEditBudget(BuildContext context) => _sheet(context, const _BudgetSheet());
 Future<void> showNewDebt(BuildContext context) => _sheet(context, const _DebtSheet());
+Future<void> showEditDebt(BuildContext context, Debt d) => _sheet(context, _DebtSheet(debt: d));
+Future<void> showRepayDebt(BuildContext context, Debt d) => _sheet(context, _RepaySheet(debt: d));
+
+/// Short list of actions on a goal or a debt.
+Future<void> showActions(BuildContext context, String title, List<(IconData, String, VoidCallback, bool)> actions) =>
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      builder: (c) => Padding(
+        padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.xl),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.md),
+            child: Text(title, style: tt(context).titleLarge),
+          ),
+          for (final (icon, label, onTap, danger) in actions)
+            ListTile(
+              leading: Icon(icon, color: danger ? Tone.danger : Tone.text),
+              title: Text(label, style: tt(context).titleMedium!.copyWith(color: danger ? Tone.danger : null)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.tile)),
+              onTap: () {
+                Navigator.pop(c);
+                onTap();
+              },
+            ),
+        ]),
+      ),
+    );
+
+/// Archiving is reversible on the server but leaves the app's lists: ask first.
+Future<bool> confirmArchive(BuildContext context, {required String title, required String body, required String action}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(action)),
+        ],
+      ),
+    ) ==
+    true;
 
 /// Sheet frame shared by the three forms: title, fields, error, primary action.
 class _Form extends StatelessWidget {
@@ -81,7 +125,8 @@ Widget _label(BuildContext context, String text) => Padding(
 // --- Goal ------------------------------------------------------------------------
 
 class _GoalSheet extends ConsumerStatefulWidget {
-  const _GoalSheet();
+  const _GoalSheet({this.goal});
+  final Goal? goal;
   @override
   ConsumerState<_GoalSheet> createState() => _GoalSheetState();
 }
@@ -94,6 +139,27 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
   int _priority = 2;
   bool _emergency = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final g = widget.goal;
+    if (g == null) return;
+    final today = ref.read(storeProvider).today;
+    _name.text = g.name;
+    _target.text = '${g.target}';
+    _icon = ref.read(storeProvider.notifier).goalIconKey(g);
+    if (_icon == 'emergency') _icon = 'savings';
+    _priority = g.priority;
+    _emergency = g.emergency;
+    // Closest deadline option; an existing date further away than 2 years stays "2 ans".
+    _months = g.targetDate == null
+        ? null
+        : const [3, 6, 12, 24].firstWhere(
+            (m) => !DateTime(today.year, today.month + m, 1).isBefore(g.targetDate!),
+            orElse: () => 24,
+          );
+  }
 
   @override
   void dispose() {
@@ -109,26 +175,28 @@ class _GoalSheetState extends ConsumerState<_GoalSheet> {
         ? 'Donnez un nom à l\'objectif.'
         : target <= 0
             ? 'Indiquez le montant à atteindre.'
-            : s.goals.where((g) => !g.reached).length >= freePlanActiveGoals
+            : widget.goal == null && s.goals.where((g) => !g.reached).length >= freePlanActiveGoals
                 ? 'L\'offre gratuite permet trois objectifs actifs. Terminez-en un ou passez à Premium.'
                 : null;
     if (error != null) return setState(() => _error = error);
     final now = s.today;
-    ref.read(storeProvider.notifier).createGoal(
-          name: _name.text.trim(),
-          iconKey: _emergency ? 'emergency' : _icon,
-          target: target,
-          targetDate: _months == null ? null : DateTime(now.year, now.month + _months!, 1),
-          priority: _priority,
-          emergency: _emergency,
-        );
+    final n = ref.read(storeProvider.notifier);
+    final date = _months == null ? null : DateTime(now.year, now.month + _months!, 1);
+    final icon = _emergency ? 'emergency' : _icon;
+    if (widget.goal case final g?) {
+      n.updateGoal(g.id, name: _name.text.trim(), iconKey: icon, target: target, targetDate: date,
+          priority: _priority, emergency: _emergency);
+    } else {
+      n.createGoal(name: _name.text.trim(), iconKey: icon, target: target, targetDate: date,
+          priority: _priority, emergency: _emergency);
+    }
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) => _Form(
-        title: 'Nouvel objectif',
-        action: 'Créer l\'objectif',
+        title: widget.goal == null ? 'Nouvel objectif' : 'Modifier l\'objectif',
+        action: widget.goal == null ? 'Créer l\'objectif' : 'Enregistrer',
         onSave: _save,
         error: _error,
         children: [
@@ -279,7 +347,8 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
 // --- Debt ----------------------------------------------------------------------------
 
 class _DebtSheet extends ConsumerStatefulWidget {
-  const _DebtSheet();
+  const _DebtSheet({this.debt});
+  final Debt? debt;
   @override
   ConsumerState<_DebtSheet> createState() => _DebtSheetState();
 }
@@ -289,8 +358,20 @@ class _DebtSheetState extends ConsumerState<_DebtSheet> {
   final _principal = TextEditingController();
   final _monthly = TextEditingController();
   final _rate = TextEditingController();
-  int _dueInDays = 30;
+  int? _dueInDays = 30; // null = keep the current due date (edit only)
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.debt;
+    if (d == null) return;
+    _creditor.text = d.creditor;
+    _principal.text = '${d.principal}';
+    _monthly.text = '${d.monthly}';
+    _rate.text = d.ratePermille == 0 ? '' : '${d.ratePermille ~/ 10},${d.ratePermille % 10}';
+    _dueInDays = null;
+  }
 
   @override
   void dispose() {
@@ -322,20 +403,20 @@ class _DebtSheetState extends ConsumerState<_DebtSheet> {
                     ? 'La mensualité dépasse le montant dû.'
                     : null;
     if (error != null) return setState(() => _error = error);
-    ref.read(storeProvider.notifier).createDebt(
-          creditor: _creditor.text.trim(),
-          principal: principal,
-          monthly: monthly,
-          ratePermille: rate!,
-          nextDue: ref.read(storeProvider).today.add(Duration(days: _dueInDays)),
-        );
+    final n = ref.read(storeProvider.notifier);
+    final due = _dueInDays == null ? widget.debt!.nextDue : ref.read(storeProvider).today.add(Duration(days: _dueInDays!));
+    if (widget.debt case final d?) {
+      n.updateDebt(d.id, creditor: _creditor.text.trim(), principal: principal, monthly: monthly, ratePermille: rate!, nextDue: due);
+    } else {
+      n.createDebt(creditor: _creditor.text.trim(), principal: principal, monthly: monthly, ratePermille: rate!, nextDue: due);
+    }
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) => _Form(
-        title: 'Nouvelle dette',
-        action: 'Ajouter la dette',
+        title: widget.debt == null ? 'Nouvelle dette' : 'Modifier la dette',
+        action: widget.debt == null ? 'Ajouter la dette' : 'Enregistrer',
         onSave: _save,
         error: _error,
         children: [
@@ -344,7 +425,7 @@ class _DebtSheetState extends ConsumerState<_DebtSheet> {
           TextField(
             controller: _principal,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Montant restant dû', suffixText: 'FCFA'),
+            decoration: InputDecoration(labelText: widget.debt == null ? 'Montant restant dû' : 'Montant emprunté', suffixText: 'FCFA'),
           ),
           const SizedBox(height: Space.md),
           Row(children: [
@@ -366,11 +447,98 @@ class _DebtSheetState extends ConsumerState<_DebtSheet> {
             ),
           ]),
           _label(context, 'Prochaine échéance'),
-          _Chips<int>(
-            options: const [(7, 'Dans 1 semaine'), (15, 'Dans 15 jours'), (30, 'Dans 1 mois')],
+          _Chips<int?>(
+            options: [
+              if (widget.debt != null) (null, 'Le ${dayFmt.format(widget.debt!.nextDue)}'),
+              (7, 'Dans 1 semaine'),
+              (15, 'Dans 15 jours'),
+              (30, 'Dans 1 mois'),
+            ],
             value: _dueInDays,
             onChanged: (v) => setState(() => _dueInDays = v),
           ),
         ],
       );
+}
+
+// --- Repayment ---------------------------------------------------------------------
+
+/// Amount already repaid on a debt: confirmed expenses linked to it, counted once.
+int repaidOn(AppState s, String debtId) =>
+    s.txs.where((t) => t.debtId == debtId && t.isConfirmed).fold(0, (a, t) => a + t.amount);
+
+class _RepaySheet extends ConsumerStatefulWidget {
+  const _RepaySheet({required this.debt});
+  final Debt debt;
+  @override
+  ConsumerState<_RepaySheet> createState() => _RepaySheetState();
+}
+
+class _RepaySheetState extends ConsumerState<_RepaySheet> {
+  final _amount = TextEditingController();
+  late String _account;
+  String? _error;
+
+  int get _left => widget.debt.principal - repaidOn(ref.read(storeProvider), widget.debt.id);
+
+  @override
+  void initState() {
+    super.initState();
+    final s = ref.read(storeProvider);
+    final accs = s.activeAccounts;
+    _account = accs.isNotEmpty ? accs.first.id : '';
+    final m = widget.debt.monthly;
+    _amount.text = '${m > 0 && m < _left ? m : _left}';
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final v = parseAmount(_amount.text) ?? 0;
+    final error = _account.isEmpty
+        ? 'Ajoutez d\'abord un compte.'
+        : v <= 0
+            ? 'Indiquez le montant remboursé.'
+            : v > _left
+                ? 'Il ne reste que ${fcfa(_left)} à rembourser.'
+                : null;
+    if (error != null) return setState(() => _error = error);
+    ref.read(storeProvider.notifier).repayDebt(widget.debt, accountId: _account, amount: v);
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(v == _left
+          ? 'Dette soldée. Vous pouvez l\'archiver.'
+          : 'Remboursement enregistré. Prochaine échéance dans un mois.'),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accs = ref.watch(storeProvider).activeAccounts;
+    return _Form(
+      title: 'Rembourser ${widget.debt.creditor}',
+      action: 'Enregistrer le remboursement',
+      onSave: _save,
+      error: _error,
+      children: [
+        Text('Reste ${fcfa(_left)}. Compté une seule fois, comme sortie liée à la dette.', style: tt(context).bodyMedium),
+        const SizedBox(height: Space.lg),
+        TextField(
+          controller: _amount,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Montant', suffixText: 'FCFA'),
+        ),
+        _label(context, 'Payé depuis'),
+        _Chips<String>(
+          options: [for (final a in accs) (a.id, a.name)],
+          value: _account,
+          onChanged: (v) => setState(() => _account = v),
+        ),
+      ],
+    );
+  }
 }

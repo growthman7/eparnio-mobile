@@ -1,4 +1,5 @@
 import 'package:eparnio_mobile/data/api/mappers.dart';
+import 'package:eparnio_mobile/domain/ledger.dart';
 import 'package:eparnio_mobile/domain/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,5 +39,15 @@ void main() {
     expect(g.saved, 75000);
     expect(g.missing, 525000);
     expect(g.targetDate, isNull);
+  });
+
+  test('a debt repayment is sent with its debt and kept out of spending categories', () {
+    final t = Tx(
+      id: 't1', kind: TxKind.expense, accountId: 'a1', amount: 30000, label: 'Remboursement Coopec',
+      date: DateTime(2026, 12, 3), debtId: 'd1',
+    );
+    expect(txToJson(t, cats)['debt'], 'd1');
+    final spent = Ledger.spentByCategory([t], DateTime(2026, 12, 1), DateTime(2027, 1, 1));
+    expect(spent, isEmpty);
   });
 }

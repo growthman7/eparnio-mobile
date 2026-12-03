@@ -103,7 +103,26 @@ class GoalsScreen extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: Space.md),
                 child: Column(children: [
-                  GoalCard(goal: g, onTap: () => _contribute(context, ref, g)),
+                  GoalCard(
+                    goal: g,
+                    onTap: () => showActions(context, g.name, [
+                      (Icons.add_card_outlined, 'Alimenter', () => _contribute(context, ref, g), false),
+                      (Icons.edit_outlined, 'Modifier', () => showEditGoal(context, g), false),
+                      (
+                        Icons.archive_outlined,
+                        'Archiver',
+                        () async {
+                          final ok = await confirmArchive(context,
+                              title: 'Archiver « ${g.name} » ?',
+                              body: 'Il quitte la liste et libère une place d\'objectif actif. '
+                                  'Les ${fcfa(g.saved)} affectés restent sur vos comptes.',
+                              action: 'Archiver');
+                          if (ok) ref.read(storeProvider.notifier).archiveGoal(g.id);
+                        },
+                        true,
+                      ),
+                    ]),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 0),
                     child: Row(children: [

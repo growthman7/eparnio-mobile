@@ -84,6 +84,7 @@ Map<String, dynamic> txToJson(Tx t, CategoryMap cats) => {
       'category': cats.remote(t.categoryId),
       'label': t.label,
       'occurred_on': _day(t.date),
+      'debt': t.debtId,
     };
 
 // --- Planning: goals, contributions, budgets, debts ---------------------------------

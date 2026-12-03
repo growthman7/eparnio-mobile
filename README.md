@@ -74,6 +74,5 @@ Toutes respectent le réglage système « réduire les animations ».
 ## Pas encore fait
 
 - Catégories personnalisées et opérations récurrentes : pas encore de formulaire ni de synchronisation.
-- Modifier ou archiver un objectif, une dette : seule la création est disponible.
 - Notifications FCM/locales, exports PDF/CSV/XLSX, import CSV/XLSX.
 - Icônes de lancement Android/iOS (icônes web faites à partir de `brand/`).

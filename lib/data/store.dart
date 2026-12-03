@@ -304,6 +304,7 @@ class Store extends Notifier<AppState> {
     String? categoryId,
     String label = '',
     TxStatus status = TxStatus.confirmed,
+    String? debtId,
   }) {
     final tx = Tx(
       id: _uuid.v4(),
@@ -315,6 +316,7 @@ class Store extends Notifier<AppState> {
       label: label,
       status: status,
       date: DateTime.now(),
+      debtId: debtId,
       sync: SyncState.pending,
     );
     final op = SyncOp(opId: _uuid.v4(), recordId: tx.id);
@@ -430,6 +432,85 @@ class Store extends Notifier<AppState> {
     });
   }
 
+  /// Edits a goal. Its contributions are untouched (they are an immutable history).
+  void updateGoal(String id, {required String name, required String iconKey, required int target, DateTime? targetDate,
+      required int priority, required bool emergency}) {
+    if (state.mode == AppMode.demo) {
+      final (icon, color) = goalIcons[iconKey]!;
+      state = state.copyWith(goals: [
+        for (final g in state.goals)
+          g.id == id
+              ? Goal(id: id, name: name, icon: icon, color: color, target: target, targetDate: targetDate,
+                  priority: priority, emergency: emergency, contributions: g.contributions)
+              : g
+      ]);
+      return;
+    }
+    _queuePlanning('goal', {
+      ..._docs[id]!,
+      'name': name,
+      'icon': iconKey,
+      'target_amount': target,
+      'target_date': targetDate == null ? null : day(targetDate),
+      'priority': priority,
+      'is_emergency_fund': emergency,
+    });
+  }
+
+  /// Archived goals leave the list; contributions stay on the server for the history.
+  void archiveGoal(String id) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(goals: state.goals.where((g) => g.id != id).toList());
+      return;
+    }
+    _queuePlanning('goal', {..._docs[id]!, 'status': 'archived'});
+  }
+
+  void updateDebt(String id, {required String creditor, required int principal, required int monthly,
+      required int ratePermille, required DateTime nextDue}) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(debts: [
+        for (final d in state.debts)
+          d.id == id
+              ? Debt(id: id, creditor: creditor, principal: principal, monthly: monthly, ratePermille: ratePermille,
+                  nextDue: nextDue)
+              : d
+      ]);
+      return;
+    }
+    _queuePlanning('debt', {
+      ..._docs[id]!,
+      'creditor': creditor,
+      'principal': principal,
+      'monthly_installment': monthly,
+      'annual_rate': ratePercent(ratePermille),
+      'next_due_date': day(nextDue),
+    });
+  }
+
+  /// Repaid or abandoned: hidden, kept on the server with its repayments.
+  void archiveDebt(String id) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(debts: state.debts.where((d) => d.id != id).toList());
+      return;
+    }
+    _queuePlanning('debt', {..._docs[id]!, 'archived': true});
+  }
+
+  /// One repayment = one expense linked to the debt (counted once), then the next due date moves on a month.
+  void repayDebt(Debt d, {required String accountId, required int amount}) {
+    addTx(kind: TxKind.expense, accountId: accountId, amount: amount, label: 'Remboursement ${d.creditor}', debtId: d.id);
+    final next = DateTime(d.nextDue.year, d.nextDue.month + 1, d.nextDue.day);
+    updateDebt(d.id, creditor: d.creditor, principal: d.principal, monthly: d.monthly, ratePermille: d.ratePermille,
+        nextDue: next);
+  }
+
+  /// Key of a goal's pictogram, to prefill the edit form.
+  String goalIconKey(Goal g) =>
+      _docs[g.id]?['icon'] as String? ??
+      goalIcons.entries.where((e) => e.value.$1 == g.icon).firstOrNull?.key ??
+      (g.emergency ? 'emergency' : 'savings');
+
   // Budget docs keep the caps by local slug (`_limits`) so they render offline, before categories load.
   Map<String, dynamic> _budgetDoc(Budget b) => {
         'entity': 'budget',
@@ -504,7 +585,7 @@ class Store extends Notifier<AppState> {
             goalFromJson(g, contributions.where((c) => c['goal'] == g['id']).toList())
       ],
       budget: budgets.isEmpty ? _noBudget : _budgetFromDoc(budgets.last),
-      debts: [for (final d in of('debt')) debtFromJson(d)],
+      debts: [for (final d in of('debt')) if (d['archived'] != true) debtFromJson(d)],
     );
   }
 
