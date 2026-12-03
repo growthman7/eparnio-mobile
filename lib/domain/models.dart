@@ -75,6 +75,39 @@ class Tx {
 
   bool get isConfirmed => status == TxStatus.confirmed;
 
+  /// Local (SQLite) representation; categories keep their local slug.
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'kind': kind.name,
+        'status': status.name,
+        'account': accountId,
+        'to_account': toAccountId,
+        'amount': amount,
+        'fee': fee,
+        'category': categoryId,
+        'label': label,
+        'date': date.toIso8601String(),
+        'debt': debtId,
+        'sync': sync.name,
+        'version': version,
+      };
+
+  factory Tx.fromMap(Map<String, dynamic> m) => Tx(
+        id: m['id'] as String,
+        kind: TxKind.values.byName(m['kind'] as String),
+        status: TxStatus.values.byName(m['status'] as String),
+        accountId: m['account'] as String,
+        toAccountId: m['to_account'] as String?,
+        amount: m['amount'] as int,
+        fee: m['fee'] as int? ?? 0,
+        categoryId: m['category'] as String?,
+        label: m['label'] as String? ?? '',
+        date: DateTime.parse(m['date'] as String),
+        debtId: m['debt'] as String?,
+        sync: SyncState.values.byName(m['sync'] as String? ?? 'synced'),
+        version: m['version'] as int? ?? 1,
+      );
+
   Tx copyWith({TxStatus? status, SyncState? sync, int? version}) => Tx(
         id: id,
         kind: kind,

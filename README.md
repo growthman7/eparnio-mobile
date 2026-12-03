@@ -16,6 +16,21 @@ flutter test                     # tests du moteur financier
 Aperçu d'un écran précis sur le web : `?screen=home&tab=2`, `?screen=simulator`, `?screen=forecast`…
 Image figée de l'intro : `?t=1500` (millisecondes).
 
+## Connexion à l'API
+
+Sans `API_URL`, l'appli tourne en **mode démonstration** (données d'exemple, aucun serveur).
+Avec `API_URL`, elle crée un vrai compte, garde les jetons dans le Keychain/Keystore et synchronise :
+
+```powershell
+flutter run --dart-define=API_URL=http://10.0.2.2:8000/api/v1      # émulateur Android -> PC
+flutter run --dart-define=API_URL=http://127.0.0.1:8000/api/v1     # simulateur iOS ou web
+```
+
+- Chaque opération est écrite d'abord en SQLite (`lib/data/local/`) puis mise en file (`sync_queue`).
+- La file part au lancement, au retour dans l'appli et après chaque saisie ; les conflits et refus
+  apparaissent dans Profil › « À vérifier ».
+- Sur le web, la base locale est en mémoire : la session reste, les données reviennent du serveur.
+
 ## Organisation (cahier des charges §5.1)
 
 ```
@@ -57,7 +72,6 @@ Toutes respectent le réglage système « réduire les animations ».
 
 ## Pas encore fait
 
-- Connexion réelle à `eparnio-api` (Dio, jetons dans Keychain/Keystore) : le store utilise des données de démo.
-- Persistance SQLite (drift/sqflite) de la file hors ligne.
+- Objectifs, budgets, dettes et catégories : encore locaux (seuls comptes et opérations sont synchronisés).
 - Notifications FCM/locales, exports PDF/CSV/XLSX, import CSV/XLSX.
 - Icônes de lancement Android/iOS (icônes web faites à partir de `brand/`).

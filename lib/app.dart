@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'data/store.dart';
 
 import 'core/motion/three_d.dart';
 import 'core/theme/app_theme.dart';
@@ -16,7 +19,7 @@ import 'features/splash/splash_screen.dart';
 final appTheme = buildTheme();
 
 /// Splash → welcome. On web previews, `?screen=` opens a screen directly for design review.
-class RootFlow extends StatelessWidget {
+class RootFlow extends ConsumerWidget {
   const RootFlow({super.key});
 
   static Widget? _review(String? name) => switch (name) {
@@ -34,11 +37,17 @@ class RootFlow extends StatelessWidget {
       };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final review = _review(Uri.base.queryParameters['screen']);
     if (review != null) return review;
     return SplashScreen(
-      onDone: () => Navigator.of(context).pushReplacement(DoorRoute(const WelcomeScreen())),
+      onDone: () async {
+        // A saved session goes straight to the dashboard (works offline too).
+        await ref.read(storeProvider.notifier).ready;
+        if (!context.mounted) return;
+        final connected = ref.read(storeProvider).mode == AppMode.connected;
+        Navigator.of(context).pushReplacement(DoorRoute(connected ? const HomeShell() : const WelcomeScreen()));
+      },
     );
   }
 }

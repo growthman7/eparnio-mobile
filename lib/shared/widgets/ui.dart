@@ -254,7 +254,7 @@ class Avatar extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: const BoxDecoration(color: Tone.lime, shape: BoxShape.circle),
-        child: Text(name.characters.first.toUpperCase(),
+        child: Text(name.isEmpty ? '·' : name.characters.first.toUpperCase(),
             style: TextStyle(fontFamily: 'Manrope', fontWeight: FontWeight.w800, fontSize: size * 0.42, color: Tone.onLime)),
       );
 }

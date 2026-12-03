@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/money/money.dart';
 import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
-import '../../data/seed.dart';
+import '../../data/seed.dart' show categoryById;
 import '../../data/store.dart';
 import '../../domain/ledger.dart';
 import '../../domain/models.dart';
@@ -93,7 +93,7 @@ class DashboardScreen extends ConsumerWidget {
               index: i.next,
               child: Panel(
                 padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-                child: Column(children: [for (final t in upcoming.take(3)) TxTile(t, accountName: _acc(t.accountId))]),
+                child: Column(children: [for (final t in upcoming.take(3)) TxTile(t, accountName: s.accountName(t.accountId))]),
               ),
             ),
           ],
@@ -102,15 +102,13 @@ class DashboardScreen extends ConsumerWidget {
             index: i.next,
             child: Panel(
               padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-              child: Column(children: [for (final t in recent) TxTile(t, accountName: _acc(t.accountId))]),
+              child: Column(children: [for (final t in recent) TxTile(t, accountName: s.accountName(t.accountId))]),
             ),
           ),
         ],
       ),
     );
   }
-
-  static String _acc(String id) => accounts.firstWhere((a) => a.id == id).name;
 }
 
 class _Counter {
@@ -134,8 +132,8 @@ class _BalanceCarouselState extends State<_BalanceCarousel> {
     final history = Ledger.history(s.accounts, s.txs, s.today, 30);
     final change = history.last - history.first;
     final cards = <Widget>[
-      _LimeCard(total: s.realTotal, change: change, history: history),
-      for (final a in s.accounts) _AccountCard(account: a, balance: s.balanceOf(a)),
+      _LimeCard(total: s.realTotal, change: change, history: history, count: s.activeAccounts.length),
+      for (final a in s.activeAccounts) _AccountCard(account: a, balance: s.balanceOf(a)),
     ];
     return Column(children: [
       Carousel3D(items: cards, height: 214, onPage: (p) => setState(() => _page = p)),
@@ -156,8 +154,8 @@ class _BalanceCarouselState extends State<_BalanceCarousel> {
 }
 
 class _LimeCard extends StatelessWidget {
-  const _LimeCard({required this.total, required this.change, required this.history});
-  final int total, change;
+  const _LimeCard({required this.total, required this.change, required this.history, required this.count});
+  final int total, change, count;
   final List<int> history;
   @override
   Widget build(BuildContext context) {
@@ -182,7 +180,7 @@ class _LimeCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text('Solde réel', style: tt(context).titleMedium!.copyWith(color: dark)),
               const Spacer(),
-              const Tag('5 comptes', color: dark),
+              Tag(count > 1 ? '$count comptes' : '$count compte', color: dark),
             ]),
             const Spacer(),
             FittedBox(

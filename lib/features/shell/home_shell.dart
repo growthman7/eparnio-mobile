@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/store.dart';
 
 import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
@@ -8,14 +11,32 @@ import '../planning/tools_screen.dart';
 import '../transactions/add_transaction_sheet.dart';
 import '../transactions/transactions_screen.dart';
 
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key, this.initialTab = 0});
   final int initialTab;
   @override
-  State<HomeShell> createState() => _HomeShellState();
+  ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Background work is limited on mobile: sync opportunistically when the user comes back.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) ref.read(storeProvider.notifier).syncNow();
+  }
+
   late int _tab = widget.initialTab;
   late int _prev = widget.initialTab;
 

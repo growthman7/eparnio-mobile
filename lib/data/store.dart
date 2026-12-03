@@ -1,16 +1,69 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/config.dart';
+import '../core/theme/tokens.dart';
 import '../domain/ledger.dart';
 import '../domain/models.dart';
 import '../domain/simulator.dart';
+import 'api/api_client.dart';
+import 'api/mappers.dart';
+import 'api/token_store.dart';
+import 'local/local_db.dart';
 import 'seed.dart' as seed;
 
-/// One pending operation in the offline queue (spec §9).
+enum AppMode { demo, connected }
+
+/// One operation in the offline queue (spec §9). Never dropped silently:
+/// it leaves the queue only when the server confirmed it or the user chose to discard it.
 class SyncOp {
-  const SyncOp(this.opId, this.entity, this.recordId, this.state);
-  final String opId, entity, recordId;
+  const SyncOp({
+    required this.opId,
+    required this.recordId,
+    this.entity = 'transaction',
+    this.state = SyncState.pending,
+    this.baseVersion,
+    this.error,
+    this.server,
+  });
+  final String opId, recordId, entity;
   final SyncState state;
+  final int? baseVersion; // server version the edit was based on; null = new record or "keep mine"
+  final String? error;
+  final Map<String, dynamic>? server; // server copy returned on conflict
+
+  SyncOp copyWith({SyncState? state, String? error, Map<String, dynamic>? server, bool clearBase = false}) => SyncOp(
+        opId: opId,
+        recordId: recordId,
+        entity: entity,
+        state: state ?? this.state,
+        baseVersion: clearBase ? null : baseVersion,
+        error: error,
+        server: server ?? this.server,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'op_id': opId,
+        'record_id': recordId,
+        'entity': entity,
+        'state': state.name,
+        'base_version': baseVersion,
+        'error': error,
+        'server': server,
+      };
+
+  factory SyncOp.fromMap(Map<String, dynamic> m) => SyncOp(
+        opId: m['op_id'] as String,
+        recordId: m['record_id'] as String,
+        entity: m['entity'] as String? ?? 'transaction',
+        state: SyncState.values.byName(m['state'] as String),
+        baseVersion: m['base_version'] as int?,
+        error: m['error'] as String?,
+        server: (m['server'] as Map?)?.cast<String, dynamic>(),
+      );
 }
 
 class AppState {
@@ -23,7 +76,10 @@ class AppState {
     required this.budget,
     required this.debts,
     required this.queue,
+    this.mode = AppMode.demo,
     this.online = true,
+    this.syncing = false,
+    this.syncMessage,
   });
   final DateTime today;
   final String userName;
@@ -33,10 +89,16 @@ class AppState {
   final Budget budget;
   final List<Debt> debts;
   final List<SyncOp> queue;
-  final bool online;
+  final AppMode mode;
+  final bool online, syncing;
+  final String? syncMessage;
 
   DateTime get monthStart => DateTime(today.year, today.month, 1);
   DateTime get monthEnd => DateTime(today.year, today.month + 1, 1);
+
+  List<Account> get activeAccounts => accounts.where((a) => !a.archived).toList();
+  String accountName(String id) => accounts.where((a) => a.id == id).firstOrNull?.name ?? 'Compte';
+  List<SyncOp> get needsDecision => queue.where((o) => o.state == SyncState.conflict || o.state == SyncState.error).toList();
 
   int get realTotal => Ledger.total(accounts, txs);
   int balanceOf(Account a) => Ledger.balance(a, txs);
@@ -78,38 +140,148 @@ class AppState {
     );
   }
 
-  AppState copyWith({List<Tx>? txs, List<Goal>? goals, List<SyncOp>? queue, bool? online}) => AppState(
+  AppState copyWith({
+    String? userName,
+    List<Account>? accounts,
+    List<Tx>? txs,
+    List<Goal>? goals,
+    List<Debt>? debts,
+    List<SyncOp>? queue,
+    AppMode? mode,
+    bool? online,
+    bool? syncing,
+    String? syncMessage,
+    bool clearMessage = false,
+  }) =>
+      AppState(
         today: today,
-        userName: userName,
-        accounts: accounts,
+        userName: userName ?? this.userName,
+        accounts: accounts ?? this.accounts,
         txs: txs ?? this.txs,
         goals: goals ?? this.goals,
         budget: budget,
-        debts: debts,
+        debts: debts ?? this.debts,
         queue: queue ?? this.queue,
+        mode: mode ?? this.mode,
         online: online ?? this.online,
+        syncing: syncing ?? this.syncing,
+        syncMessage: clearMessage ? null : (syncMessage ?? this.syncMessage),
       );
 }
 
+final tokenStoreProvider = Provider((_) => TokenStore());
+final apiProvider = Provider((ref) => ApiClient(ref.read(tokenStoreProvider)));
+
 class Store extends Notifier<AppState> {
   static const _uuid = Uuid();
+  LocalDb? _db;
+  CategoryMap? _cats;
+  final _ready = Completer<void>();
+
+  ApiClient get _api => ref.read(apiProvider);
+  Future<void> get ready => _ready.future;
 
   @override
   AppState build() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day, now.hour, now.minute);
-    return AppState(
-      today: today,
-      userName: 'Awa',
-      accounts: seed.accounts,
-      txs: seed.seedTransactions(today),
-      goals: seed.seedGoals(today),
-      budget: seed.seedBudget,
-      debts: seed.seedDebts(today),
-      queue: const [],
-    );
+    Future.microtask(_init);
+    return _demoState(today);
   }
 
+  AppState _demoState(DateTime today) => AppState(
+        today: today,
+        userName: 'Awa',
+        accounts: seed.accounts,
+        txs: seed.seedTransactions(today),
+        goals: seed.seedGoals(today),
+        budget: seed.seedBudget,
+        debts: seed.seedDebts(today),
+        queue: const [],
+      );
+
+  AppState _emptyConnected(String name) => AppState(
+        today: state.today,
+        userName: name,
+        accounts: const [],
+        txs: const [],
+        goals: const [],
+        budget: const Budget(id: 'month', name: 'Budget du mois', amount: 0, limits: {}),
+        debts: const [],
+        queue: const [],
+        mode: AppMode.connected,
+      );
+
+  Future<void> _init() async {
+    try {
+      _db = await LocalDb.open();
+      if (AppConfig.apiEnabled) await ref.read(tokenStoreProvider).load();
+      final connected = AppConfig.apiEnabled && ref.read(tokenStoreProvider).hasSession;
+      final queue = [for (final m in await _db!.all('sync_queue')) SyncOp.fromMap(m)];
+      final local = [for (final m in await _db!.all('transactions')) Tx.fromMap(m)];
+      if (connected) {
+        final accs = [for (final m in await _db!.all('accounts')) accountFromJson(m)];
+        state = _emptyConnected(await _db!.meta('user_name') ?? '').copyWith(accounts: accs, txs: _sorted(local), queue: queue);
+        unawaited(syncNow());
+        if (state.userName.isEmpty) unawaited(_refreshName());
+      } else {
+        // Demo: the sample data plus anything the user created on this device.
+        state = state.copyWith(txs: _sorted([...local, ...state.txs]), queue: queue);
+      }
+    } finally {
+      if (!_ready.isCompleted) _ready.complete();
+    }
+  }
+
+  List<Tx> _sorted(List<Tx> l) => l..sort((a, b) => b.date.compareTo(a.date));
+
+  Future<void> _saveTx(Tx t) async => _db?.put('transactions', t.id, t.toMap());
+  Future<void> _saveOp(SyncOp o) async => _db?.put('sync_queue', o.opId, o.toMap());
+
+  // --- Session ----------------------------------------------------------------
+  Future<void> login({required String email, required String password}) async {
+    await _api.login(email: email, password: password);
+    await _startSession();
+  }
+
+  Future<void> register({required String email, required String password, required String name}) async {
+    await _api.register(email: email, password: password, fullName: name);
+    await _startSession();
+  }
+
+  /// Web keeps the local database in memory only: fetch the name again after a reload.
+  Future<void> _refreshName() async {
+    try {
+      final p = await _api.profile();
+      final name = (p['full_name'] as String? ?? '').split(' ').first;
+      await _db?.setMeta('user_name', name);
+      state = state.copyWith(userName: name);
+    } catch (_) {/* offline: keep the placeholder */}
+  }
+
+  Future<void> _startSession() async {
+    await ready;
+    for (final t in tables) {
+      await _db?.clear(t);
+    }
+    await _db?.setMeta('last_pull', null);
+    final p = await _api.profile();
+    final name = (p['full_name'] as String? ?? '').split(' ').first;
+    await _db?.setMeta('user_name', name);
+    state = _emptyConnected(name);
+    await syncNow();
+  }
+
+  Future<void> logout() async {
+    await _api.logout();
+    for (final t in tables) {
+      await _db?.clear(t);
+    }
+    _cats = null;
+    state = _demoState(state.today);
+  }
+
+  // --- Writes (local first) -----------------------------------------------------
   /// Creates an operation locally with a device UUID; it is queued for sync and never dropped silently.
   void addTx({
     required TxKind kind,
@@ -120,9 +292,8 @@ class Store extends Notifier<AppState> {
     String label = '',
     TxStatus status = TxStatus.confirmed,
   }) {
-    final id = _uuid.v4();
     final tx = Tx(
-      id: id,
+      id: _uuid.v4(),
       kind: kind,
       accountId: accountId,
       toAccountId: toAccountId,
@@ -133,17 +304,41 @@ class Store extends Notifier<AppState> {
       date: DateTime.now(),
       sync: SyncState.pending,
     );
-    state = state.copyWith(
-      txs: [tx, ...state.txs],
-      queue: [...state.queue, SyncOp(_uuid.v4(), 'transaction', id, SyncState.pending)],
-    );
+    final op = SyncOp(opId: _uuid.v4(), recordId: tx.id);
+    state = state.copyWith(txs: [tx, ...state.txs], queue: [...state.queue, op]);
+    unawaited(_saveTx(tx));
+    unawaited(_saveOp(op).then((_) => syncNow()));
   }
 
   void confirmTx(String id) {
-    state = state.copyWith(
-      txs: [for (final t in state.txs) t.id == id ? t.copyWith(status: TxStatus.confirmed, sync: SyncState.pending, version: t.version + 1) : t],
-      queue: [...state.queue, SyncOp(_uuid.v4(), 'transaction', id, SyncState.pending)],
-    );
+    final old = state.txs.firstWhere((t) => t.id == id);
+    final tx = old.copyWith(status: TxStatus.confirmed, sync: SyncState.pending, version: old.version + 1);
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, baseVersion: old.sync == SyncState.synced ? old.version : null);
+    state = state.copyWith(txs: [for (final t in state.txs) t.id == id ? tx : t], queue: [...state.queue, op]);
+    unawaited(_saveTx(tx));
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
+  Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
+    if (state.mode == AppMode.demo) {
+      final a = Account(id: _uuid.v4(), name: name, type: type, initialBalance: initial, protectedReserve: protectedReserve, color: Tone.amber);
+      state = state.copyWith(accounts: [...state.accounts, a]);
+      return null;
+    }
+    try {
+      final j = await _api.createAccount({
+        'id': _uuid.v4(),
+        'name': name,
+        'type': accountTypeKey(type),
+        'initial_balance': initial,
+        'is_protected_reserve': protectedReserve,
+      });
+      await _db?.put('accounts', j['id'] as String, j);
+      state = state.copyWith(accounts: [...state.accounts, accountFromJson(j)]);
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    }
   }
 
   void contribute(String goalId, int amount) {
@@ -152,19 +347,155 @@ class Store extends Notifier<AppState> {
     ]);
   }
 
-  void setOnline(bool v) => state = state.copyWith(online: v);
+  void setOnline(bool v) {
+    state = state.copyWith(online: v);
+    if (v) unawaited(syncNow());
+  }
 
-  /// Opportunistic sync: marks queued ops as synced. Real transport goes through /api/v1/sync/push/.
+  // --- Conflicts -----------------------------------------------------------------
+  /// keepMine: resend the local version over the server one. Otherwise adopt the server copy.
+  Future<void> resolve(String opId, {required bool keepMine}) async {
+    final op = state.queue.firstWhere((o) => o.opId == opId);
+    if (keepMine) {
+      final again = op.copyWith(state: SyncState.pending, clearBase: true);
+      await _saveOp(again);
+      state = state.copyWith(queue: [for (final o in state.queue) o.opId == opId ? again : o]);
+      await syncNow();
+      return;
+    }
+    await _db?.remove('sync_queue', opId);
+    var txs = state.txs;
+    if (op.server != null && _cats != null) {
+      final serverTx = txFromJson(op.server!, _cats!);
+      await _saveTx(serverTx);
+      txs = [for (final t in txs) t.id == serverTx.id ? serverTx : t];
+    } else {
+      await _db?.remove('transactions', op.recordId);
+      txs = txs.where((t) => t.id != op.recordId).toList();
+    }
+    state = state.copyWith(txs: txs, queue: state.queue.where((o) => o.opId != opId).toList());
+  }
+
+  // --- Sync ----------------------------------------------------------------------
+  bool _running = false;
+
+  /// Opportunistic sync: at launch, on resume, after each write, and on demand.
+  /// Push the queue to POST /sync/push/, then pull server changes since the last pull.
   Future<void> syncNow() async {
-    if (!state.online || state.queue.isEmpty) return;
-    state = state.copyWith(queue: [for (final o in state.queue) SyncOp(o.opId, o.entity, o.recordId, SyncState.inFlight)]);
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    final ids = state.queue.map((o) => o.recordId).toSet();
-    state = state.copyWith(
-      queue: const [],
-      txs: [for (final t in state.txs) ids.contains(t.id) ? t.copyWith(sync: SyncState.synced) : t],
-    );
+    if (_running || !state.online) return;
+    _running = true;
+    state = state.copyWith(syncing: true, clearMessage: true);
+    try {
+      if (state.mode == AppMode.demo) {
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        for (final o in state.queue) {
+          await _db?.remove('sync_queue', o.opId);
+        }
+        final ids = state.queue.map((o) => o.recordId).toSet();
+        final txs = [for (final t in state.txs) ids.contains(t.id) ? t.copyWith(sync: SyncState.synced) : t];
+        for (final t in txs.where((t) => ids.contains(t.id))) {
+          await _saveTx(t);
+        }
+        state = state.copyWith(queue: const [], txs: txs);
+        return;
+      }
+      await _syncConnected();
+    } on ApiException catch (e) {
+      state = state.copyWith(syncMessage: e.message);
+    } finally {
+      _running = false;
+      state = state.copyWith(syncing: false);
+    }
+  }
+
+  Future<void> _syncConnected() async {
+    _cats ??= CategoryMap(await _api.list('/categories/'));
+    final cats = _cats!;
+
+    // 1. Push.
+    final toSend = state.queue.where((o) => o.state != SyncState.conflict).toList();
+    if (toSend.isNotEmpty) {
+      final byId = {for (final t in state.txs) t.id: t};
+      final ops = [
+        for (final o in toSend)
+          if (byId[o.recordId] != null)
+            {
+              'op_id': o.opId,
+              'entity': o.entity,
+              'action': 'upsert',
+              'base_version': o.baseVersion,
+              'payload': txToJson(byId[o.recordId]!, cats),
+            }
+      ];
+      final res = await _api.push(ops);
+      final results = {for (final r in res['results'] as List) r['op_id'] as String: r as Map<String, dynamic>};
+      var queue = state.queue;
+      var txs = state.txs;
+      for (final o in toSend) {
+        final r = results[o.opId];
+        if (r == null) continue;
+        switch (r['status']) {
+          case 'synced':
+            await _db?.remove('sync_queue', o.opId);
+            queue = queue.where((q) => q.opId != o.opId).toList();
+            final server = r['server'] as Map<String, dynamic>?;
+            if (server != null) {
+              final t = txFromJson(server, cats);
+              final local = txs.firstWhere((x) => x.id == t.id);
+              final merged = Tx(
+                id: t.id, kind: t.kind, status: t.status, accountId: t.accountId, toAccountId: t.toAccountId,
+                amount: t.amount, fee: t.fee, categoryId: t.categoryId ?? local.categoryId, label: t.label,
+                date: local.date, debtId: t.debtId, version: t.version, sync: SyncState.synced, // keep local time of day
+              );
+              await _saveTx(merged);
+              txs = [for (final x in txs) x.id == t.id ? merged : x];
+            }
+          case 'conflict':
+            final c = o.copyWith(state: SyncState.conflict, error: 'Modifiée sur un autre appareil', server: r['server'] as Map<String, dynamic>?);
+            await _saveOp(c);
+            queue = [for (final q in queue) q.opId == o.opId ? c : q];
+            txs = [for (final x in txs) x.id == o.recordId ? x.copyWith(sync: SyncState.conflict) : x];
+          default:
+            final err = r['errors'];
+            final msg = err is Map ? err.values.expand((v) => v is List ? v : [v]).join(' ') : '$err';
+            final e = o.copyWith(state: SyncState.error, error: msg);
+            await _saveOp(e);
+            queue = [for (final q in queue) q.opId == o.opId ? e : q];
+            txs = [for (final x in txs) x.id == o.recordId ? x.copyWith(sync: SyncState.error) : x];
+        }
+      }
+      state = state.copyWith(queue: queue, txs: txs);
+    }
+
+    // 2. Pull.
+    final pulled = await _api.pull(await _db?.meta('last_pull'));
+    final pendingIds = state.queue.map((o) => o.recordId).toSet();
+    final accounts = {for (final a in state.accounts) a.id: a};
+    for (final j in (pulled['accounts'] as List).cast<Map<String, dynamic>>()) {
+      await _db?.put('accounts', j['id'] as String, j);
+      accounts[j['id'] as String] = accountFromJson(j);
+    }
+    final txs = {for (final t in state.txs) t.id: t};
+    for (final j in (pulled['transactions'] as List).cast<Map<String, dynamic>>()) {
+      final id = j['id'] as String;
+      if (pendingIds.contains(id)) continue; // local edit not yet accepted: never overwrite silently
+      if (j['deleted'] == true) {
+        txs.remove(id);
+        await _db?.remove('transactions', id);
+        continue;
+      }
+      final t = txFromJson(j, cats);
+      txs[id] = t;
+      await _saveTx(t);
+    }
+    await _db?.setMeta('last_pull', pulled['server_time'] as String);
+    state = state.copyWith(accounts: accounts.values.toList(), txs: _sorted(txs.values.toList()));
   }
 }
 
 final storeProvider = NotifierProvider<Store, AppState>(Store.new);
+
+/// Small helper so widgets can show the sync state with one colour.
+Color syncColor(AppState s) => s.needsDecision.isNotEmpty
+    ? Tone.warn
+    : (s.queue.isEmpty ? Tone.lime : Tone.sky);

@@ -16,11 +16,15 @@ class AccountsScreen extends ConsumerWidget {
     final s = ref.watch(storeProvider);
     return ScreenScaffold(
       title: 'Comptes',
-      action: RoundButton(
-        icon: Icons.swap_horiz_rounded,
-        label: 'Transférer',
-        onTap: () => showAddTransaction(context, kind: TxKind.transfer),
-      ),
+      action: Row(mainAxisSize: MainAxisSize.min, children: [
+        RoundButton(
+          icon: Icons.swap_horiz_rounded,
+          label: 'Transférer',
+          onTap: () => showAddTransaction(context, kind: TxKind.transfer),
+        ),
+        const SizedBox(width: Space.sm),
+        RoundButton(icon: Icons.add_rounded, label: 'Nouveau compte', onTap: () => showNewAccount(context)),
+      ]),
       children: [
         Text('Solde réel total', style: tt(context).labelMedium),
         Text(fcfa(s.realTotal), style: tt(context).displayMedium),
@@ -97,4 +101,96 @@ class _FlipAccountState extends State<_FlipAccount> {
       },
     );
   }
+}
+
+Future<void> showNewAccount(BuildContext context) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _NewAccountSheet(),
+    );
+
+class _NewAccountSheet extends ConsumerStatefulWidget {
+  const _NewAccountSheet();
+  @override
+  ConsumerState<_NewAccountSheet> createState() => _NewAccountSheetState();
+}
+
+class _NewAccountSheetState extends ConsumerState<_NewAccountSheet> {
+  final _name = TextEditingController();
+  final _initial = TextEditingController();
+  AccountType _type = AccountType.mobileMoney;
+  bool _reserve = false, _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _initial.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) return setState(() => _error = 'Donnez un nom au compte.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await ref.read(storeProvider.notifier).createAccount(
+          name: _name.text.trim(),
+          type: _type,
+          initial: parseAmount(_initial.text) ?? 0,
+          protectedReserve: _reserve,
+        );
+    if (!mounted) return;
+    if (err != null) return setState(() {
+          _busy = false;
+          _error = err;
+        });
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xxl + MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Nouveau compte', style: tt(context).titleLarge),
+          const SizedBox(height: Space.lg),
+          Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+            for (final t in AccountType.values)
+              ChoiceChip(
+                label: Text(t.label),
+                avatar: Icon(t.icon, size: 18, color: _type == t ? Tone.onLime : Tone.muted),
+                selected: _type == t,
+                onSelected: (_) => setState(() => _type = t),
+                showCheckmark: false,
+                backgroundColor: Tone.surfaceHigh,
+                selectedColor: Tone.lime,
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+                labelStyle: TextStyle(fontFamily: 'Manrope', fontWeight: FontWeight.w700, color: _type == t ? Tone.onLime : Tone.text),
+              ),
+          ]),
+          const SizedBox(height: Space.lg),
+          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nom (ex. Wave, Banque)')),
+          const SizedBox(height: Space.md),
+          TextField(
+            controller: _initial,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Solde actuel', suffixText: 'FCFA'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _reserve,
+            onChanged: (v) => setState(() => _reserve = v),
+            activeThumbColor: Tone.onLime,
+            activeTrackColor: Tone.lime,
+            title: Text('Réserve protégée', style: tt(context).titleMedium),
+            subtitle: Text('Fonds d\'urgence : exclu des sommes mobilisables.', style: tt(context).bodyMedium),
+          ),
+          if (_error != null) Text(_error!, style: tt(context).bodyMedium!.copyWith(color: Tone.danger)),
+          const SizedBox(height: Space.md),
+          FilledButton(onPressed: _busy ? null : _save, child: const Text('Créer le compte')),
+        ]),
+      );
 }

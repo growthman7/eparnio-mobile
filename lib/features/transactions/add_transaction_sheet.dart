@@ -3,10 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/money.dart';
 import '../../core/theme/tokens.dart';
-import '../../data/seed.dart';
+import '../../data/seed.dart' show categories;
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../accounts/accounts_screen.dart';
 
 Future<void> showAddTransaction(BuildContext context, {TxKind kind = TxKind.expense}) => showModalBottomSheet(
       context: context,
@@ -26,8 +27,16 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   late TxKind _kind = widget.initialKind;
   final _amount = TextEditingController();
   final _label = TextEditingController();
-  String _account = 'wave';
-  String _to = 'bank';
+  late String _account;
+  late String _to;
+
+  @override
+  void initState() {
+    super.initState();
+    final accs = ref.read(storeProvider).activeAccounts;
+    _account = accs.isNotEmpty ? accs.first.id : '';
+    _to = accs.length > 1 ? accs[1].id : _account;
+  }
   String? _category;
   bool _planned = false;
   String? _error;
@@ -63,7 +72,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(_planned
           ? 'Opération prévue enregistrée. Elle ne modifie pas votre solde réel.'
-          : 'Enregistré hors ligne, synchronisation dès que possible.'),
+          : ref.read(storeProvider).online
+              ? 'Opération enregistrée.'
+              : 'Enregistré hors ligne, synchronisation dès que possible.'),
     ));
   }
 
@@ -75,7 +86,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
           SizedBox(
             height: 44,
             child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final a in accounts.where((a) => !a.archived))
+              for (final a in ref.watch(storeProvider).activeAccounts)
                 Padding(
                   padding: const EdgeInsets.only(right: Space.sm),
                   child: ChoiceChip(
@@ -100,6 +111,25 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   @override
   Widget build(BuildContext context) {
     final cats = categories.where((c) => c.kind == _kind).toList();
+    if (ref.watch(storeProvider).activeAccounts.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xxl),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Ajoutez d\'abord un compte', style: tt(context).titleLarge),
+          const SizedBox(height: Space.sm),
+          Text('Wave, Orange Money, banque ou espèces : chaque opération est rattachée à un compte.',
+              style: tt(context).bodyMedium),
+          const SizedBox(height: Space.xl),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              showNewAccount(context);
+            },
+            child: const Text('Créer un compte'),
+          ),
+        ]),
+      );
+    }
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ListView(

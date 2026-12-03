@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
-import '../../data/seed.dart';
+import '../../data/seed.dart' show categoryById;
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
@@ -123,7 +123,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   for (final t in e.value)
                     TxTile(
                       t,
-                      accountName: accounts.firstWhere((a) => a.id == t.accountId).name,
+                      accountName: s.accountName(t.accountId),
                       onTap: t.isConfirmed ? null : () => _confirm(t),
                     ),
                 ]),

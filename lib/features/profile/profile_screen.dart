@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config.dart';
 import '../../core/motion/three_d.dart';
+import '../../domain/models.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/store.dart';
 import '../../shared/widgets/ui.dart';
@@ -30,8 +32,8 @@ class ProfileScreen extends ConsumerWidget {
           Avatar(s.userName, size: 64),
           const SizedBox(width: Space.lg),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${s.userName} Koné', style: tt(context).titleLarge),
-            Text('Côte d\'Ivoire · FCFA (XOF) · Français', style: tt(context).bodyMedium),
+            Text(s.mode == AppMode.demo ? '${s.userName} Koné' : s.userName, style: tt(context).titleLarge),
+            Text(AppConfig.apiEnabled ? 'Côte d\'Ivoire · FCFA (XOF) · Français' : 'Mode démonstration', style: tt(context).bodyMedium),
             const SizedBox(height: 4),
             const Tag('Offre gratuite'),
           ]),
@@ -52,10 +54,48 @@ class ProfileScreen extends ConsumerWidget {
                 activeTrackColor: Tone.lime,
               ),
             ),
-            row(Icons.sync_rounded, 'Synchroniser maintenant', 'Reprise automatique au retour du réseau',
-                onTap: s.online ? n.syncNow : null),
+            row(
+              Icons.sync_rounded,
+              s.syncing ? 'Synchronisation…' : 'Synchroniser maintenant',
+              s.syncMessage ?? (s.mode == AppMode.connected ? 'Au lancement, au retour dans l\'app et après chaque saisie' : 'Mode démonstration (sans serveur)'),
+              onTap: s.online && !s.syncing ? n.syncNow : null,
+            ),
           ]),
         ),
+        if (s.needsDecision.isNotEmpty) ...[
+          const SectionHeader('À vérifier'),
+          for (final op in s.needsDecision)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.md),
+              child: Panel(
+                color: Tone.warn.withValues(alpha: 0.10),
+                padding: const EdgeInsets.all(Space.lg),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(s.txs.where((t) => t.id == op.recordId).firstOrNull?.label ?? 'Opération',
+                      style: tt(context).titleMedium),
+                  Text(op.state == SyncState.conflict
+                      ? 'Modifiée sur un autre appareil. Quelle version garder ?'
+                      : 'Refusée par le serveur : ${op.error ?? 'erreur inconnue'}', style: tt(context).bodyMedium),
+                  const SizedBox(height: Space.md),
+                  Row(children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => n.resolve(op.opId, keepMine: false),
+                        child: Text(op.state == SyncState.conflict ? 'Version du serveur' : 'Abandonner'),
+                      ),
+                    ),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                        onPressed: () => n.resolve(op.opId, keepMine: true),
+                        child: Text(op.state == SyncState.conflict ? 'Garder la mienne' : 'Réessayer'),
+                      ),
+                    ),
+                  ]),
+                ]),
+              ),
+            ),
+        ],
         const SectionHeader('Mes données'),
         Panel(
           padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
@@ -74,7 +114,25 @@ class ProfileScreen extends ConsumerWidget {
             side: const BorderSide(color: Tone.line),
             shape: const StadiumBorder(),
           ),
-          onPressed: () => Navigator.of(context).pushAndRemoveUntil(DoorRoute(const WelcomeScreen()), (_) => false),
+          onPressed: () async {
+            if (s.queue.isNotEmpty) {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(
+                  title: const Text('Opérations non synchronisées'),
+                  content: Text('${s.queue.length} opération(s) ne sont pas encore sur le serveur et seront perdues.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+                    TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Me déconnecter')),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+            }
+            await n.logout();
+            if (!context.mounted) return;
+            Navigator.of(context).pushAndRemoveUntil(DoorRoute(const WelcomeScreen()), (_) => false);
+          },
           child: const Text('Se déconnecter'),
         ),
       ],

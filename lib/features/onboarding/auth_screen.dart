@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config.dart';
+import '../../data/api/api_client.dart';
+import '../../data/store.dart';
 
 import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
@@ -6,19 +11,20 @@ import '../../shared/widgets/ui.dart';
 import '../shell/home_shell.dart';
 import 'onboarding_screen.dart';
 
-class AuthScreen extends StatefulWidget {
+class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key, required this.signUp});
   final bool signUp;
   @override
-  State<AuthScreen> createState() => _AuthScreenState();
+  ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
+class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _name = TextEditingController();
   bool _hidden = true, _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -30,10 +36,30 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    setState(() => _busy = true);
-    // Demo mode: no API call yet. With the API: POST /api/v1/auth/{register|login}/,
-    // tokens stored in Keychain / Android Keystore — never the password.
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    if (AppConfig.apiEnabled) {
+      // POST /api/v1/auth/{register|login}/ — tokens go to Keychain / Keystore, never the password.
+      final store = ref.read(storeProvider.notifier);
+      try {
+        if (widget.signUp) {
+          await store.register(email: _email.text.trim().toLowerCase(), password: _password.text, name: _name.text.trim());
+        } else {
+          await store.login(email: _email.text.trim().toLowerCase(), password: _password.text);
+        }
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = e.status == 401 ? 'E-mail ou mot de passe incorrect.' : e.message;
+        });
+        return;
+      }
+    } else {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     if (!mounted) return;
     final next = widget.signUp ? const OnboardingScreen() : const HomeShell();
     Navigator.of(context).pushAndRemoveUntil(DoorRoute(next), (_) => false);
@@ -97,6 +123,11 @@ class _AuthScreenState extends State<AuthScreen> {
             alignment: Alignment.centerRight,
             child: TextButton(onPressed: () {}, child: const Text('Mot de passe oublié ?')),
           ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.md),
+            child: Text(_error!, style: tt(context).bodyMedium!.copyWith(color: Tone.danger)),
+          ),
         const SizedBox(height: Space.xl),
         FilledButton(
           onPressed: _busy ? null : _submit,
@@ -109,7 +140,10 @@ class _AuthScreenState extends State<AuthScreen> {
           const Icon(Icons.lock_outline_rounded, size: 16, color: Tone.faint),
           const SizedBox(width: 6),
           Expanded(
-            child: Text('Mode démonstration : vos données restent sur cet appareil.',
+            child: Text(
+                AppConfig.apiEnabled
+                    ? 'Connexion chiffrée. Votre mot de passe n\'est jamais enregistré sur l\'appareil.'
+                    : 'Mode démonstration : vos données restent sur cet appareil.',
                 style: tt(context).labelMedium!.copyWith(color: Tone.faint)),
           ),
         ]),
