@@ -1,0 +1,63 @@
+# eparnio-mobile
+
+Application Flutter d'EPARNIO (Android, iOS, et web pour la démonstration). Gestion d'état : Riverpod.
+
+> « Maîtrisez votre argent. Construisez votre avenir. »
+
+## Lancer
+
+```powershell
+flutter pub get
+flutter run                      # appareil ou émulateur
+flutter run -d chrome            # aperçu web
+flutter test                     # tests du moteur financier
+```
+
+Aperçu d'un écran précis sur le web : `?screen=home&tab=2`, `?screen=simulator`, `?screen=forecast`…
+Image figée de l'intro : `?t=1500` (millisecondes).
+
+## Organisation (cahier des charges §5.1)
+
+```
+lib/
+  core/       thème (tokens, typographie Manrope), argent (int XOF), animations 3D
+  shared/     composants (Panel, TxTile, TrendLine, logo)
+  domain/     modèles, règles du ledger, simulateur achat/crédit (sans flottants)
+  data/       store Riverpod, file de synchronisation hors ligne, données de démo
+  features/   splash, onboarding, shell, dashboard, transactions, goals, planning,
+              simulator, budgets, accounts, debts, analytics, assistant,
+              notifications, profile
+```
+
+## Animations 3D
+
+Toutes en `Transform` + `Matrix4` avec perspective (aucune dépendance) dans `core/motion/three_d.dart` :
+
+| Effet | Où |
+|---|---|
+| `Coin3D` — pièce-logo avec une vraie épaisseur (16 disques, tranche striée) | intro, simulateur, assistant, état vide |
+| Intro : pièce qui arrive en tournant, pousse qui grandit, lettres qui basculent | `features/splash` |
+| `Tilt3D` — inclinaison au doigt/souris + reflet + flottement | cartes du tableau de bord, accueil, outils |
+| `Carousel3D` — cartes de comptes qui pivotent en profondeur | tableau de bord |
+| Onglets sur les faces d'un cube | barre de navigation |
+| `DoorRoute` — pages qui s'ouvrent comme une porte | toutes les navigations |
+| `FlipIn` — contenus qui se redressent en cascade | listes |
+| Barres prismatiques 3D | prévisions, statistiques |
+| Carte qui se retourne | comptes |
+
+Toutes respectent le réglage système « réduire les animations ».
+
+## Règles financières respectées
+
+- Montants en `int` (FCFA), crédit calculé en entiers à virgule fixe ; mêmes résultats que l'API Django.
+- Opérations prévues sans effet sur le solde réel ; transferts ni revenus ni dépenses.
+- Réserves protégées exclues des sommes mobilisables ; obligations déduites une seule fois.
+- Contributions aux objectifs = affectations virtuelles.
+- Chaque opération créée hors ligne reçoit un UUID et entre dans une file de synchronisation.
+
+## Pas encore fait
+
+- Connexion réelle à `eparnio-api` (Dio, jetons dans Keychain/Keystore) : le store utilise des données de démo.
+- Persistance SQLite (drift/sqflite) de la file hors ligne.
+- Notifications FCM/locales, exports PDF/CSV/XLSX, import CSV/XLSX.
+- Icônes de lancement Android/iOS (icônes web faites à partir de `brand/`).

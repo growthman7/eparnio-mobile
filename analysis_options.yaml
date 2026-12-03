@@ -1,0 +1,15 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # Flutter 3.47+ moves Material to package:material_ui; migrate once it is stable.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+linter:
+  rules:
+    prefer_const_constructors: true
+    prefer_single_quotes: true
