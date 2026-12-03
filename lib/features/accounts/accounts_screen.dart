@@ -110,6 +110,12 @@ Future<void> showNewAccount(BuildContext context) => showModalBottomSheet(
       builder: (_) => const _NewAccountSheet(),
     );
 
+/// Common operators and banks in Côte d'Ivoire; picking one names the account. Entries stay manual.
+const _providers = {
+  AccountType.mobileMoney: ['Wave', 'Orange Money', 'MTN MoMo', 'Moov Money', 'Djamo'],
+  AccountType.bank: ['SGCI', 'Ecobank', 'NSIA Banque', 'BICICI', 'Banque Atlantique', 'Coris Bank', 'BOA', 'UBA', 'SIB'],
+};
+
 class _NewAccountSheet extends ConsumerStatefulWidget {
   const _NewAccountSheet();
   @override
@@ -162,7 +168,10 @@ class _NewAccountSheetState extends ConsumerState<_NewAccountSheet> {
                 label: Text(t.label),
                 avatar: Icon(t.icon, size: 18, color: _type == t ? Tone.onLime : Tone.muted),
                 selected: _type == t,
-                onSelected: (_) => setState(() => _type = t),
+                onSelected: (_) => setState(() {
+                  if (_providers.values.any((l) => l.contains(_name.text))) _name.clear();
+                  _type = t;
+                }),
                 showCheckmark: false,
                 backgroundColor: Tone.surfaceHigh,
                 selectedColor: Tone.lime,
@@ -171,8 +180,32 @@ class _NewAccountSheetState extends ConsumerState<_NewAccountSheet> {
                 labelStyle: TextStyle(fontFamily: 'Manrope', fontWeight: FontWeight.w700, color: _type == t ? Tone.onLime : Tone.text),
               ),
           ]),
+          if (_providers[_type] case final names?) ...[
+            const SizedBox(height: Space.lg),
+            Text(_type == AccountType.bank ? 'Votre banque' : 'Votre opérateur', style: tt(context).labelMedium),
+            const SizedBox(height: Space.sm),
+            Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+              for (final p in names)
+                ChoiceChip(
+                  label: Text(p),
+                  selected: _name.text == p,
+                  onSelected: (_) => setState(() => _name.text = p),
+                  showCheckmark: false,
+                  backgroundColor: Tone.surfaceHigh,
+                  selectedColor: Tone.lime,
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  labelStyle: TextStyle(
+                      fontFamily: 'Manrope', fontWeight: FontWeight.w700, color: _name.text == p ? Tone.onLime : Tone.text),
+                ),
+            ]),
+          ],
           const SizedBox(height: Space.lg),
-          TextField(controller: _name, decoration: const InputDecoration(labelText: 'Nom (ex. Wave, Banque)')),
+          TextField(
+            controller: _name,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Nom (ou choisissez ci-dessus)'),
+          ),
           const SizedBox(height: Space.md),
           TextField(
             controller: _initial,
