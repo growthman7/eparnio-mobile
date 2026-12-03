@@ -145,6 +145,7 @@ class AppState {
     List<Account>? accounts,
     List<Tx>? txs,
     List<Goal>? goals,
+    Budget? budget,
     List<Debt>? debts,
     List<SyncOp>? queue,
     AppMode? mode,
@@ -159,7 +160,7 @@ class AppState {
         accounts: accounts ?? this.accounts,
         txs: txs ?? this.txs,
         goals: goals ?? this.goals,
-        budget: budget,
+        budget: budget ?? this.budget,
         debts: debts ?? this.debts,
         queue: queue ?? this.queue,
         mode: mode ?? this.mode,
@@ -177,6 +178,10 @@ class Store extends Notifier<AppState> {
   LocalDb? _db;
   CategoryMap? _cats;
   final _ready = Completer<void>();
+
+  /// Planning records (goals, contributions, budgets, debts) as API-shaped JSON tagged with `entity`.
+  /// They are the source of truth in connected mode; the state lists are derived from them.
+  final _docs = <String, Map<String, dynamic>>{};
 
   ApiClient get _api => ref.read(apiProvider);
   Future<void> get ready => _ready.future;
@@ -200,13 +205,15 @@ class Store extends Notifier<AppState> {
         queue: const [],
       );
 
+  static const _noBudget = Budget(id: 'month', name: 'Budget du mois', amount: 0, limits: {});
+
   AppState _emptyConnected(String name) => AppState(
         today: state.today,
         userName: name,
         accounts: const [],
         txs: const [],
         goals: const [],
-        budget: const Budget(id: 'month', name: 'Budget du mois', amount: 0, limits: {}),
+        budget: _noBudget,
         debts: const [],
         queue: const [],
         mode: AppMode.connected,
@@ -221,7 +228,11 @@ class Store extends Notifier<AppState> {
       final local = [for (final m in await _db!.all('transactions')) Tx.fromMap(m)];
       if (connected) {
         final accs = [for (final m in await _db!.all('accounts')) accountFromJson(m)];
+        for (final d in await _db!.all('planning')) {
+          _docs[d['id'] as String] = d;
+        }
         state = _emptyConnected(await _db!.meta('user_name') ?? '').copyWith(accounts: accs, txs: _sorted(local), queue: queue);
+        _applyPlanning();
         unawaited(syncNow());
         if (state.userName.isEmpty) unawaited(_refreshName());
       } else {
@@ -265,6 +276,7 @@ class Store extends Notifier<AppState> {
       await _db?.clear(t);
     }
     await _db?.setMeta('last_pull', null);
+    _docs.clear();
     final p = await _api.profile();
     final name = (p['full_name'] as String? ?? '').split(' ').first;
     await _db?.setMeta('user_name', name);
@@ -278,6 +290,7 @@ class Store extends Notifier<AppState> {
       await _db?.clear(t);
     }
     _cats = null;
+    _docs.clear();
     state = _demoState(state.today);
   }
 
@@ -342,9 +355,169 @@ class Store extends Notifier<AppState> {
   }
 
   void contribute(String goalId, int amount) {
+    if (state.mode == AppMode.connected) {
+      _queuePlanning('contribution', {
+        'id': _uuid.v4(),
+        'goal': goalId,
+        'amount': amount,
+        'contributed_on': day(DateTime.now()),
+        'note': '',
+      });
+      return;
+    }
     state = state.copyWith(goals: [
       for (final g in state.goals) g.id == goalId ? g.withContribution(Contribution(amount, DateTime.now())) : g
     ]);
+  }
+
+  void createGoal({
+    required String name,
+    required String iconKey,
+    required int target,
+    DateTime? targetDate,
+    int priority = 2,
+    bool emergency = false,
+  }) {
+    final id = _uuid.v4();
+    if (state.mode == AppMode.demo) {
+      final (icon, color) = goalIcons[iconKey]!;
+      final g = Goal(id: id, name: name, icon: icon, color: color, target: target, targetDate: targetDate,
+          priority: priority, emergency: emergency);
+      state = state.copyWith(goals: [...state.goals, g]);
+      return;
+    }
+    _queuePlanning('goal', {
+      'id': id,
+      'name': name,
+      'icon': iconKey,
+      'target_amount': target,
+      'target_date': targetDate == null ? null : day(targetDate),
+      'priority': priority,
+      'status': 'active',
+      'is_emergency_fund': emergency,
+    });
+  }
+
+  /// The monthly budget: total and caps per category (local category slugs).
+  void saveBudget({required int amount, required Map<String, int> limits, int alertPct = 80}) {
+    final old = state.budget;
+    final id = old.id == 'month' && state.mode == AppMode.connected ? _uuid.v4() : old.id;
+    final b = Budget(id: id, name: old.name, amount: amount, limits: limits, alertPct: alertPct);
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(budget: b);
+      return;
+    }
+    _queuePlanning('budget', _budgetDoc(b));
+  }
+
+  void createDebt({required String creditor, required int principal, required int monthly, required int ratePermille,
+      required DateTime nextDue}) {
+    final id = _uuid.v4();
+    if (state.mode == AppMode.demo) {
+      final d = Debt(id: id, creditor: creditor, principal: principal, monthly: monthly, ratePermille: ratePermille,
+          nextDue: nextDue);
+      state = state.copyWith(debts: [...state.debts, d]);
+      return;
+    }
+    _queuePlanning('debt', {
+      'id': id,
+      'creditor': creditor,
+      'principal': principal,
+      'annual_rate': ratePercent(ratePermille),
+      'start_date': day(DateTime.now()),
+      'monthly_installment': monthly,
+      'next_due_date': day(nextDue),
+    });
+  }
+
+  // Budget docs keep the caps by local slug (`_limits`) so they render offline, before categories load.
+  Map<String, dynamic> _budgetDoc(Budget b) => {
+        'entity': 'budget',
+        'id': b.id,
+        'name': b.name,
+        'amount': b.amount,
+        'alert_threshold_pct': b.alertPct,
+        '_limits': b.limits,
+      };
+
+  Budget _budgetFromDoc(Map<String, dynamic> d) => Budget(
+        id: d['id'] as String,
+        name: d['name'] as String,
+        amount: (d['amount'] as num).toInt(),
+        alertPct: (d['alert_threshold_pct'] as num?)?.toInt() ?? 80,
+        limits: {for (final e in (d['_limits'] as Map).entries) e.key as String: (e.value as num).toInt()},
+      );
+
+  /// Local first: keep the record, queue it, show it, then try to send it.
+  void _queuePlanning(String entity, Map<String, dynamic> doc) {
+    final d = {...doc, 'entity': entity};
+    final op = SyncOp(opId: _uuid.v4(), recordId: d['id'] as String, entity: entity);
+    _docs[op.recordId] = d;
+    state = state.copyWith(queue: [...state.queue, op]);
+    _applyPlanning();
+    unawaited(_db?.put('planning', op.recordId, d));
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
+  Future<void> _putDoc(Map<String, dynamic> d) async {
+    _docs[d['id'] as String] = d;
+    await _db?.put('planning', d['id'] as String, d);
+  }
+
+  /// Stores a server goal; its contributions become separate records (pending local ones are kept).
+  Future<void> _storeGoal(Map<String, dynamic> j) async {
+    final contributions = (j['contributions'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final goal = {...j}..remove('contributions');
+    await _putDoc({...goal, 'entity': 'goal'});
+    final serverIds = contributions.map((c) => c['id']).toSet();
+    final pending = state.queue.map((o) => o.recordId).toSet();
+    final stale = _docs.values
+        .where((d) => d['entity'] == 'contribution' && d['goal'] == j['id'])
+        .where((d) => !serverIds.contains(d['id']) && !pending.contains(d['id']))
+        .map((d) => d['id'] as String)
+        .toList();
+    for (final id in stale) {
+      _docs.remove(id);
+      await _db?.remove('planning', id);
+    }
+    for (final c in contributions) {
+      await _putDoc({...c, 'goal': j['id'], 'entity': 'contribution'});
+    }
+  }
+
+  Future<void> _storeServer(String entity, Map<String, dynamic> j, CategoryMap cats) async => switch (entity) {
+        'goal' || 'contribution' => _storeGoal(j),
+        'budget' => _putDoc(_budgetDoc(budgetFromJson(j, cats))),
+        _ => _putDoc({...j, 'entity': entity}),
+      };
+
+  /// Rebuilds goals, budget and debts from the planning records.
+  void _applyPlanning() {
+    if (state.mode != AppMode.connected) return;
+    List<Map<String, dynamic>> of(String e) => _docs.values.where((d) => d['entity'] == e).toList();
+    final contributions = of('contribution');
+    final budgets = of('budget');
+    state = state.copyWith(
+      goals: [
+        for (final g in of('goal'))
+          if (g['status'] != 'archived')
+            goalFromJson(g, contributions.where((c) => c['goal'] == g['id']).toList())
+      ],
+      budget: budgets.isEmpty ? _noBudget : _budgetFromDoc(budgets.last),
+      debts: [for (final d in of('debt')) debtFromJson(d)],
+    );
+  }
+
+  /// Payload sent for one queued operation, built from the current local record.
+  Map<String, dynamic>? _payload(SyncOp o, CategoryMap cats) {
+    if (o.entity == 'transaction') {
+      final t = state.txs.where((x) => x.id == o.recordId).firstOrNull;
+      return t == null ? null : txToJson(t, cats);
+    }
+    final d = _docs[o.recordId];
+    if (d == null) return null;
+    if (o.entity == 'budget') return budgetToJson(_budgetFromDoc(d), cats, state.today);
+    return {...d}..remove('entity');
   }
 
   void setOnline(bool v) {
@@ -364,6 +537,16 @@ class Store extends Notifier<AppState> {
       return;
     }
     await _db?.remove('sync_queue', opId);
+    if (op.entity != 'transaction') {
+      // Drop the refused local record; the next full pull restores the server's copy, if any.
+      _docs.remove(op.recordId);
+      await _db?.remove('planning', op.recordId);
+      await _db?.setMeta('last_pull', null);
+      state = state.copyWith(queue: state.queue.where((o) => o.opId != opId).toList());
+      _applyPlanning();
+      unawaited(syncNow());
+      return;
+    }
     var txs = state.txs;
     if (op.server != null && _cats != null) {
       final serverTx = txFromJson(op.server!, _cats!);
@@ -415,16 +598,15 @@ class Store extends Notifier<AppState> {
     // 1. Push.
     final toSend = state.queue.where((o) => o.state != SyncState.conflict).toList();
     if (toSend.isNotEmpty) {
-      final byId = {for (final t in state.txs) t.id: t};
       final ops = [
         for (final o in toSend)
-          if (byId[o.recordId] != null)
+          if (_payload(o, cats) case final payload?)
             {
               'op_id': o.opId,
               'entity': o.entity,
               'action': 'upsert',
               'base_version': o.baseVersion,
-              'payload': txToJson(byId[o.recordId]!, cats),
+              'payload': payload,
             }
       ];
       final res = await _api.push(ops);
@@ -439,7 +621,9 @@ class Store extends Notifier<AppState> {
             await _db?.remove('sync_queue', o.opId);
             queue = queue.where((q) => q.opId != o.opId).toList();
             final server = r['server'] as Map<String, dynamic>?;
-            if (server != null) {
+            if (server != null && o.entity != 'transaction') {
+              await _storeServer(o.entity, server, cats);
+            } else if (server != null) {
               final t = txFromJson(server, cats);
               final local = txs.firstWhere((x) => x.id == t.id);
               final merged = Tx(
@@ -465,6 +649,7 @@ class Store extends Notifier<AppState> {
         }
       }
       state = state.copyWith(queue: queue, txs: txs);
+      _applyPlanning();
     }
 
     // 2. Pull.
@@ -488,6 +673,13 @@ class Store extends Notifier<AppState> {
       txs[id] = t;
       await _saveTx(t);
     }
+    for (final (entity, key) in [('goal', 'goals'), ('budget', 'budgets'), ('debt', 'debts')]) {
+      for (final j in (pulled[key] as List? ?? const []).cast<Map<String, dynamic>>()) {
+        if (pendingIds.contains(j['id'])) continue;
+        await _storeServer(entity, j, cats);
+      }
+    }
+    _applyPlanning();
     await _db?.setMeta('last_pull', pulled['server_time'] as String);
     state = state.copyWith(accounts: accounts.values.toList(), txs: _sorted(txs.values.toList()));
   }

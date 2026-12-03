@@ -26,7 +26,8 @@ flutter run --dart-define=API_URL=http://10.0.2.2:8000/api/v1      # émulateur 
 flutter run --dart-define=API_URL=http://127.0.0.1:8000/api/v1     # simulateur iOS ou web
 ```
 
-- Chaque opération est écrite d'abord en SQLite (`lib/data/local/`) puis mise en file (`sync_queue`).
+- Chaque opération, objectif, versement, budget ou dette est écrit d'abord en SQLite (`lib/data/local/`)
+  puis mis en file (`sync_queue`). Les opérations gèrent les conflits de version ; le reste suit la dernière écriture.
 - La file part au lancement, au retour dans l'appli et après chaque saisie ; les conflits et refus
   apparaissent dans Profil › « À vérifier ».
 - Sur le web, la base locale est en mémoire : la session reste, les données reviennent du serveur.
@@ -72,6 +73,7 @@ Toutes respectent le réglage système « réduire les animations ».
 
 ## Pas encore fait
 
-- Objectifs, budgets, dettes et catégories : encore locaux (seuls comptes et opérations sont synchronisés).
+- Catégories personnalisées et opérations récurrentes : pas encore de formulaire ni de synchronisation.
+- Modifier ou archiver un objectif, une dette : seule la création est disponible.
 - Notifications FCM/locales, exports PDF/CSV/XLSX, import CSV/XLSX.
 - Icônes de lancement Android/iOS (icônes web faites à partir de `brand/`).

@@ -5,7 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 /// Local persistence (spec §9). SQLite on Android/iOS; in memory on the web demo.
-/// Rows are JSON documents keyed by id, in three tables: records, sync queue, key/value meta.
+/// Rows are JSON documents keyed by id: transactions, accounts, planning records
+/// (goals, contributions, budgets, debts, tagged by `entity`), the sync queue and key/value meta.
 abstract class LocalDb {
   static Future<LocalDb> open() async => kIsWeb ? _MemoryDb() : await _SqliteDb.open();
 
@@ -17,7 +18,7 @@ abstract class LocalDb {
   Future<void> setMeta(String key, String? value);
 }
 
-const tables = ['transactions', 'accounts', 'sync_queue'];
+const tables = ['transactions', 'accounts', 'planning', 'sync_queue'];
 
 class _SqliteDb implements LocalDb {
   _SqliteDb(this.db);
@@ -25,12 +26,15 @@ class _SqliteDb implements LocalDb {
 
   static Future<_SqliteDb> open() async {
     final path = p.join(await getDatabasesPath(), 'eparnio.db');
-    final db = await openDatabase(path, version: 1, onCreate: (db, _) async {
+    Future<void> create(Database db) async {
       for (final t in tables) {
-        await db.execute('CREATE TABLE $t (id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+        await db.execute('CREATE TABLE IF NOT EXISTS $t (id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at INTEGER NOT NULL)');
       }
-      await db.execute('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)');
-    });
+      await db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)');
+    }
+
+    // v2 adds the planning table; creating "if not exists" upgrades v1 in place.
+    final db = await openDatabase(path, version: 2, onCreate: (db, _) => create(db), onUpgrade: (db, from, to) => create(db));
     return _SqliteDb(db);
   }
 

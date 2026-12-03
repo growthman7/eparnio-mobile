@@ -6,6 +6,7 @@ import '../../core/motion/three_d.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/store.dart';
 import '../../shared/widgets/ui.dart';
+import '../planning/planning_forms.dart';
 
 class DebtsScreen extends ConsumerWidget {
   const DebtsScreen({super.key});
@@ -16,6 +17,7 @@ class DebtsScreen extends ConsumerWidget {
     final total = s.debts.fold(0, (a, d) => a + d.principal - repaid(d.id));
     return ScreenScaffold(
       title: 'Dettes',
+      action: RoundButton(icon: Icons.add_rounded, label: 'Nouvelle dette', onTap: () => showNewDebt(context)),
       children: [
         Text('Reste à rembourser', style: tt(context).labelMedium),
         Text(fcfa(total), style: tt(context).displayMedium),

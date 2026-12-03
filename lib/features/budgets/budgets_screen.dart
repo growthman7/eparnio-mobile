@@ -8,6 +8,7 @@ import '../../data/seed.dart';
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../planning/planning_forms.dart';
 
 class BudgetsScreen extends ConsumerWidget {
   const BudgetsScreen({super.key});
@@ -27,6 +28,7 @@ class BudgetsScreen extends ConsumerWidget {
     var i = 0;
     return ScreenScaffold(
       title: 'Budgets',
+      action: RoundButton(icon: Icons.tune_rounded, label: 'Modifier les plafonds', onTap: () => showEditBudget(context)),
       children: [
         FlipIn(
           index: i++,
@@ -47,7 +49,16 @@ class BudgetsScreen extends ConsumerWidget {
             ]),
           ),
         ),
-        FlipIn(index: i++, child: SectionHeader('Plafonds · ${s.budget.name}')),
+        FlipIn(index: i++, child: SectionHeader('Plafonds · ${s.budget.name}', action: 'Modifier', onAction: () => showEditBudget(context))),
+        if (s.budget.limits.isEmpty)
+          Panel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Aucun plafond pour ce mois', style: tt(context).titleMedium),
+              Text('Fixez un montant par catégorie : EPARNIO vous prévient avant de le dépasser.', style: tt(context).bodyMedium),
+              const SizedBox(height: Space.md),
+              FilledButton(onPressed: () => showEditBudget(context), child: const Text('Fixer mes plafonds')),
+            ]),
+          ),
         for (final e in s.budget.limits.entries)
           FlipIn(
             index: i++,

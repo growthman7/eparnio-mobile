@@ -9,6 +9,7 @@ import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../planning/planner_screen.dart';
+import '../planning/planning_forms.dart';
 
 /// Estimated reach date from the last 90 days of contributions (null = no recent rhythm).
 DateTime? estimateReach(Goal g, DateTime today) {
@@ -44,11 +45,7 @@ class GoalsScreen extends ConsumerWidget {
             RoundButton(
               icon: Icons.add_rounded,
               label: 'Nouvel objectif',
-              onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(s.goals.length >= 3
-                    ? 'L\'offre gratuite permet 3 objectifs actifs. Premium : illimité.'
-                    : 'Création d\'objectif bientôt disponible.'),
-              )),
+              onTap: () => showNewGoal(context),
             ),
           ]),
           const SizedBox(height: Space.xl),
@@ -90,6 +87,16 @@ class GoalsScreen extends ConsumerWidget {
             child: SectionHeader('Mes objectifs',
                 action: 'Répartir', onAction: () => Navigator.of(context).push(DoorRoute(const PlannerScreen()))),
           ),
+          if (s.goals.isEmpty)
+            Panel(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Aucun objectif pour l\'instant', style: tt(context).titleMedium),
+                Text('Une moto, un loyer d\'avance, un fonds d\'urgence : fixez un montant, EPARNIO estime la date.',
+                    style: tt(context).bodyMedium),
+                const SizedBox(height: Space.md),
+                FilledButton(onPressed: () => showNewGoal(context), child: const Text('Créer un objectif')),
+              ]),
+            ),
           for (final g in s.goals)
             FlipIn(
               index: i++,
@@ -119,7 +126,7 @@ class GoalsScreen extends ConsumerWidget {
   String _reachText(Goal g, DateTime today) {
     if (g.reached) return 'Objectif atteint';
     final d = estimateReach(g, today);
-    final est = d == null ? 'ajoutez une contribution pour estimer la date' : 'atteint vers le ${longFmt.format(d)} (estimation)';
+    final est = d == null ? 'Ajoutez une contribution pour estimer la date' : 'Atteint vers le ${longFmt.format(d)} (estimation)';
     return g.targetDate == null ? est : '$est · cible ${longFmt.format(g.targetDate!)}';
   }
 

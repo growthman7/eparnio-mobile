@@ -85,3 +85,81 @@ Map<String, dynamic> txToJson(Tx t, CategoryMap cats) => {
       'label': t.label,
       'occurred_on': _day(t.date),
     };
+
+// --- Planning: goals, contributions, budgets, debts ---------------------------------
+
+/// Goal pictograms. The server stores the key; the app draws the icon and its colour.
+const goalIcons = <String, (IconData, Color)>{
+  'savings': (Icons.savings_outlined, Tone.lime),
+  'emergency': (Icons.health_and_safety_outlined, Tone.teal),
+  'moto': (Icons.two_wheeler_rounded, Tone.indigo),
+  'car': (Icons.directions_car_outlined, Tone.sky),
+  'home': (Icons.home_outlined, Tone.amber),
+  'school': (Icons.backpack_outlined, Tone.amber),
+  'travel': (Icons.flight_takeoff_rounded, Tone.sky),
+  'phone': (Icons.smartphone_rounded, Tone.indigo),
+  'business': (Icons.storefront_outlined, Tone.leaf),
+  'party': (Icons.celebration_outlined, Tone.rose),
+};
+
+String day(DateTime d) => _day(d);
+DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v as String);
+
+Goal goalFromJson(Map<String, dynamic> j, List<Map<String, dynamic>> contributions) {
+  final (icon, color) = goalIcons[j['icon']] ?? goalIcons['savings']!;
+  return Goal(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    icon: icon,
+    color: color,
+    target: (j['target_amount'] as num).toInt(),
+    targetDate: _date(j['target_date']),
+    priority: (j['priority'] as num?)?.toInt() ?? 2,
+    emergency: j['is_emergency_fund'] == true,
+    contributions: [
+      for (final c in contributions) Contribution((c['amount'] as num).toInt(), DateTime.parse(c['contributed_on'] as String))
+    ],
+  );
+}
+
+/// The app works with one monthly budget whose caps are per category.
+Budget budgetFromJson(Map<String, dynamic> j, CategoryMap cats) => Budget(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      amount: (j['amount'] as num).toInt(),
+      alertPct: (j['alert_threshold_pct'] as num?)?.toInt() ?? 80,
+      limits: {
+        for (final l in (j['lines'] as List? ?? const []).cast<Map<String, dynamic>>())
+          if (cats.local(l['category']) != null) cats.local(l['category'])!: (l['limit'] as num).toInt()
+      },
+    );
+
+Map<String, dynamic> budgetToJson(Budget b, CategoryMap cats, DateTime today) {
+  final start = DateTime(today.year, today.month, 1);
+  final end = DateTime(today.year, today.month + 1, 0);
+  return {
+    'id': b.id,
+    'name': b.name,
+    'period': 'monthly',
+    'start': _day(start),
+    'end': _day(end),
+    'amount': b.amount,
+    'alert_threshold_pct': b.alertPct,
+    'lines': [
+      for (final e in b.limits.entries)
+        if (cats.remote(e.key) != null) {'category': cats.remote(e.key), 'limit': e.value}
+    ],
+  };
+}
+
+/// Rates: the API stores a percentage ("9.0000"), the app per mille (90) to stay integer.
+Debt debtFromJson(Map<String, dynamic> j) => Debt(
+      id: j['id'] as String,
+      creditor: j['creditor'] as String,
+      principal: (j['principal'] as num).toInt(),
+      monthly: (j['monthly_installment'] as num?)?.toInt() ?? 0,
+      ratePermille: (double.parse('${j['annual_rate'] ?? 0}') * 10).round(),
+      nextDue: _date(j['next_due_date']) ?? _date(j['start_date'])!,
+    );
+
+String ratePercent(int permille) => '${permille ~/ 10}.${permille % 10}';

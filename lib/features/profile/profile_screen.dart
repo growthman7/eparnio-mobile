@@ -71,7 +71,14 @@ class ProfileScreen extends ConsumerWidget {
                 color: Tone.warn.withValues(alpha: 0.10),
                 padding: const EdgeInsets.all(Space.lg),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(s.txs.where((t) => t.id == op.recordId).firstOrNull?.label ?? 'Opération',
+                  Text(s.txs.where((t) => t.id == op.recordId).firstOrNull?.label ??
+                      switch (op.entity) {
+                        'goal' => 'Objectif',
+                        'contribution' => 'Versement sur un objectif',
+                        'budget' => 'Budget du mois',
+                        'debt' => 'Dette',
+                        _ => 'Opération',
+                      },
                       style: tt(context).titleMedium),
                   Text(op.state == SyncState.conflict
                       ? 'Modifiée sur un autre appareil. Quelle version garder ?'
