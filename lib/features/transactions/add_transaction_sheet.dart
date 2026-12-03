@@ -7,7 +7,6 @@ import '../../data/seed.dart' show categories;
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
-import '../accounts/accounts_screen.dart';
 
 Future<void> showAddTransaction(BuildContext context, {TxKind kind = TxKind.expense}) => showModalBottomSheet(
       context: context,
@@ -48,10 +47,27 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     super.dispose();
   }
 
-  void _save() {
+  /// Account types offered when the user has no account of that type yet.
+  static const _quickTypes = [AccountType.cash, AccountType.mobileMoney, AccountType.bank];
+
+  Future<void> _save() async {
     final amount = parseAmount(_amount.text);
     if (amount == null || amount == 0) {
       return setState(() => _error = 'Saisissez un montant supérieur à 0.');
+    }
+    if (_account.isEmpty) {
+      return setState(() => _error = _kind == TxKind.income
+          ? 'Où arrive cet argent ? Espèces, Mobile Money, banque…'
+          : 'D\'où part cet argent ? Espèces, Mobile Money, banque…');
+    }
+    if (_account.startsWith('type:')) {
+      // No account of this type yet: create it with a zero opening balance, then record on it.
+      final type = AccountType.values.byName(_account.substring(5));
+      final n = ref.read(storeProvider.notifier);
+      final err = await n.createAccount(name: type.label, type: type, initial: 0);
+      if (!mounted) return;
+      if (err != null) return setState(() => _error = err);
+      _account = ref.read(storeProvider).accounts.lastWhere((a) => a.type == type).id;
     }
     if (_kind == TxKind.transfer && _to == _account) {
       return setState(() => _error = 'Choisissez deux comptes différents.');
@@ -78,7 +94,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     ));
   }
 
-  Widget _accountPicker(String label, String value, ValueChanged<String> onChanged) => Column(
+  Widget _accountPicker(String label, String value, ValueChanged<String> onChanged, {bool types = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label, style: tt(context).labelMedium),
@@ -103,6 +119,26 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                         fontFamily: 'Manrope', fontWeight: FontWeight.w700, color: value == a.id ? Tone.onLime : Tone.text),
                   ),
                 ),
+              if (types)
+                for (final t in _quickTypes.where((t) => !ref.watch(storeProvider).activeAccounts.any((a) => a.type == t)))
+                  Padding(
+                    padding: const EdgeInsets.only(right: Space.sm),
+                    child: ChoiceChip(
+                      label: Text(t.label),
+                      avatar: Icon(t.icon, size: 18, color: value == 'type:${t.name}' ? Tone.onLime : Tone.muted),
+                      selected: value == 'type:${t.name}',
+                      onSelected: (_) => onChanged('type:${t.name}'),
+                      showCheckmark: false,
+                      backgroundColor: Tone.surfaceHigh,
+                      selectedColor: Tone.lime,
+                      side: BorderSide.none,
+                      shape: const StadiumBorder(),
+                      labelStyle: TextStyle(
+                          fontFamily: 'Manrope',
+                          fontWeight: FontWeight.w700,
+                          color: value == 'type:${t.name}' ? Tone.onLime : Tone.text),
+                    ),
+                  ),
             ]),
           ),
         ],
@@ -111,25 +147,6 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   @override
   Widget build(BuildContext context) {
     final cats = categories.where((c) => c.kind == _kind).toList();
-    if (ref.watch(storeProvider).activeAccounts.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xxl),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Ajoutez d\'abord un compte', style: tt(context).titleLarge),
-          const SizedBox(height: Space.sm),
-          Text('Wave, Orange Money, banque ou espèces : chaque opération est rattachée à un compte.',
-              style: tt(context).bodyMedium),
-          const SizedBox(height: Space.xl),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(context);
-              showNewAccount(context);
-            },
-            child: const Text('Créer un compte'),
-          ),
-        ]),
-      );
-    }
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ListView(
@@ -148,6 +165,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               _kind = v.first;
               _category = null;
               _error = null;
+              if (_kind == TxKind.transfer && _account.startsWith('type:')) _account = '';
             }),
             style: SegmentedButton.styleFrom(
               backgroundColor: Tone.surfaceHigh,
@@ -174,7 +192,12 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
             ),
           ),
           const SizedBox(height: Space.lg),
-          _accountPicker(_kind == TxKind.transfer ? 'Depuis' : 'Compte', _account, (v) => setState(() => _account = v)),
+          _accountPicker(
+            switch (_kind) { TxKind.income => 'Reçu sur', TxKind.expense => 'Payé avec', TxKind.transfer => 'Depuis' },
+            _account,
+            (v) => setState(() => _account = v),
+            types: _kind != TxKind.transfer,
+          ),
           if (_kind == TxKind.transfer) ...[
             const SizedBox(height: Space.lg),
             _accountPicker('Vers', _to, (v) => setState(() => _to = v)),

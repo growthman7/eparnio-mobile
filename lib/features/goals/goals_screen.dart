@@ -121,6 +121,19 @@ class GoalsScreen extends ConsumerWidget {
                         },
                         true,
                       ),
+                      (
+                        Icons.delete_outline_rounded,
+                        'Supprimer',
+                        () async {
+                          final ok = await confirmArchive(context,
+                              title: 'Supprimer « ${g.name} » ?',
+                              body: 'L\'objectif et l\'historique de ses versements sont effacés définitivement. '
+                                  'Vos comptes ne changent pas.',
+                              action: 'Supprimer');
+                          if (ok) ref.read(storeProvider.notifier).deleteGoal(g.id);
+                        },
+                        true,
+                      ),
                     ]),
                   ),
                   Padding(

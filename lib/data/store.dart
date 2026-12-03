@@ -24,12 +24,13 @@ class SyncOp {
     required this.opId,
     required this.recordId,
     this.entity = 'transaction',
+    this.action = 'upsert',
     this.state = SyncState.pending,
     this.baseVersion,
     this.error,
     this.server,
   });
-  final String opId, recordId, entity;
+  final String opId, recordId, entity, action;
   final SyncState state;
   final int? baseVersion; // server version the edit was based on; null = new record or "keep mine"
   final String? error;
@@ -39,6 +40,7 @@ class SyncOp {
         opId: opId,
         recordId: recordId,
         entity: entity,
+        action: action,
         state: state ?? this.state,
         baseVersion: clearBase ? null : baseVersion,
         error: error,
@@ -49,6 +51,7 @@ class SyncOp {
         'op_id': opId,
         'record_id': recordId,
         'entity': entity,
+        'action': action,
         'state': state.name,
         'base_version': baseVersion,
         'error': error,
@@ -59,6 +62,7 @@ class SyncOp {
         opId: m['op_id'] as String,
         recordId: m['record_id'] as String,
         entity: m['entity'] as String? ?? 'transaction',
+        action: m['action'] as String? ?? 'upsert',
         state: SyncState.values.byName(m['state'] as String),
         baseVersion: m['base_version'] as int?,
         error: m['error'] as String?,
@@ -466,6 +470,28 @@ class Store extends Notifier<AppState> {
     _queuePlanning('goal', {..._docs[id]!, 'status': 'archived'});
   }
 
+  /// Deletes a goal and its contributions for good (server included).
+  void deleteGoal(String id) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(goals: state.goals.where((g) => g.id != id).toList());
+      return;
+    }
+    final gone = {id, ..._docs.values.where((d) => d['goal'] == id).map((d) => d['id'] as String)};
+    final dropped = state.queue.where((o) => gone.contains(o.recordId)).toList();
+    for (final r in gone) {
+      _docs.remove(r);
+      unawaited(_db?.remove('planning', r));
+    }
+    for (final o in dropped) {
+      unawaited(_db?.remove('sync_queue', o.opId));
+    }
+    // shortcut: other devices keep the goal until they log in again (pull has no tombstones); add them if multi-device matters.
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, entity: 'goal', action: 'delete');
+    state = state.copyWith(queue: [...state.queue.where((o) => !gone.contains(o.recordId)), op]);
+    _applyPlanning();
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
   void updateDebt(String id, {required String creditor, required int principal, required int monthly,
       required int ratePermille, required DateTime nextDue}) {
     if (state.mode == AppMode.demo) {
@@ -591,6 +617,7 @@ class Store extends Notifier<AppState> {
 
   /// Payload sent for one queued operation, built from the current local record.
   Map<String, dynamic>? _payload(SyncOp o, CategoryMap cats) {
+    if (o.action == 'delete') return {'id': o.recordId};
     if (o.entity == 'transaction') {
       final t = state.txs.where((x) => x.id == o.recordId).firstOrNull;
       return t == null ? null : txToJson(t, cats);
@@ -685,7 +712,7 @@ class Store extends Notifier<AppState> {
             {
               'op_id': o.opId,
               'entity': o.entity,
-              'action': 'upsert',
+              'action': o.action,
               'base_version': o.baseVersion,
               'payload': payload,
             }
