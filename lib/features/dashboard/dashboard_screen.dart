@@ -94,7 +94,7 @@ class DashboardScreen extends ConsumerWidget {
               index: i.next,
               child: Panel(
                 padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-                child: Column(children: [for (final t in upcoming.take(3)) TxTile(t, accountName: s.accountName(t.accountId))]),
+                child: Column(children: [for (final t in upcoming.take(3)) TxTile(t, accountName: s.accountName(t.accountId), onTap: () => showTxActions(context, ref, t))]),
               ),
             ),
           ],
@@ -103,7 +103,7 @@ class DashboardScreen extends ConsumerWidget {
             index: i.next,
             child: Panel(
               padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
-              child: Column(children: [for (final t in recent) TxTile(t, accountName: s.accountName(t.accountId))]),
+              child: Column(children: [for (final t in recent) TxTile(t, accountName: s.accountName(t.accountId), onTap: () => showTxActions(context, ref, t))]),
             ),
           ),
         ],

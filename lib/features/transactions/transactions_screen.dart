@@ -7,6 +7,7 @@ import '../../data/seed.dart' show categoryById;
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
+import 'add_transaction_sheet.dart';
 
 enum _Filter { all, income, expense, transfer, planned }
 
@@ -124,7 +125,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     TxTile(
                       t,
                       accountName: s.accountName(t.accountId),
-                      onTap: t.isConfirmed ? null : () => _confirm(t),
+                      onTap: () => showTxActions(context, ref, t),
                     ),
                 ]),
               ),
@@ -134,24 +135,4 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       ),
     );
   }
-
-  void _confirm(Tx t) => showModalBottomSheet<void>(
-        context: context,
-        builder: (context) => Padding(
-          padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xxl),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Confirmer « ${t.label} » ?', style: tt(context).titleLarge),
-            const SizedBox(height: Space.sm),
-            Text('Une fois confirmée, l\'opération modifiera le solde réel du compte.', style: tt(context).bodyMedium),
-            const SizedBox(height: Space.xl),
-            FilledButton(
-              onPressed: () {
-                ref.read(storeProvider.notifier).confirmTx(t.id);
-                Navigator.pop(context);
-              },
-              child: Text(t.kind == TxKind.income ? 'Marquer comme reçu' : 'Marquer comme payé'),
-            ),
-          ]),
-        ),
-      );
 }

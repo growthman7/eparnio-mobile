@@ -7,17 +7,46 @@ import '../../data/seed.dart' show categories;
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
+import '../planning/planning_forms.dart' show showActions, confirmArchive;
 
-Future<void> showAddTransaction(BuildContext context, {TxKind kind = TxKind.expense}) => showModalBottomSheet(
+Future<void> showAddTransaction(BuildContext context, {TxKind kind = TxKind.expense, Tx? editing}) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => AddTransactionSheet(initialKind: kind),
+      builder: (_) => AddTransactionSheet(initialKind: editing?.kind ?? kind, editing: editing),
     );
 
+/// Tap on an operation (home or Opérations): confirm if planned, edit, delete.
+void showTxActions(BuildContext context, WidgetRef ref, Tx t) {
+  final n = ref.read(storeProvider.notifier);
+  final name = t.label.isNotEmpty ? t.label : (t.kind == TxKind.income ? 'Revenu' : t.kind == TxKind.expense ? 'Dépense' : 'Épargne');
+  showActions(context, name, [
+    if (!t.isConfirmed)
+      (Icons.check_circle_outline_rounded, t.kind == TxKind.income ? 'Marquer comme reçu' : 'Marquer comme payé',
+          () => n.confirmTx(t.id), false),
+    // Savings moves are edited by deleting and redoing them from the Épargne screen.
+    if (t.kind != TxKind.transfer) (Icons.edit_outlined, 'Modifier', () => showAddTransaction(context, editing: t), false),
+    (
+      Icons.delete_outline_rounded,
+      'Supprimer',
+      () async {
+        final ok = await confirmArchive(context,
+            title: 'Supprimer « $name » ?',
+            body: t.isConfirmed
+                ? "L'opération est effacée et le solde du compte est recalculé."
+                : "L'opération prévue est effacée.",
+            action: 'Supprimer');
+        if (ok) n.deleteTx(t.id);
+      },
+      true,
+    ),
+  ]);
+}
+
 class AddTransactionSheet extends ConsumerStatefulWidget {
-  const AddTransactionSheet({super.key, this.initialKind = TxKind.expense});
+  const AddTransactionSheet({super.key, this.initialKind = TxKind.expense, this.editing});
   final TxKind initialKind;
+  final Tx? editing;
   @override
   ConsumerState<AddTransactionSheet> createState() => _AddTransactionSheetState();
 }
@@ -34,6 +63,13 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     // Money comes in or goes out of a spending account, not the savings one (see the Épargne screen).
     final accs = ref.read(storeProvider).activeAccounts.where((a) => a.type != AccountType.savings);
     _account = accs.isNotEmpty ? accs.first.id : '';
+    if (widget.editing case final e?) {
+      _account = e.accountId;
+      _amount.text = '${e.amount}';
+      _label.text = e.label;
+      _category = e.categoryId;
+      _planned = !e.isConfirmed;
+    }
   }
   String? _category;
   bool _planned = false;
@@ -70,6 +106,18 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     }
     if (_category == null) {
       return setState(() => _error = 'Choisissez une catégorie.');
+    }
+    if (widget.editing case final e?) {
+      ref.read(storeProvider.notifier).updateTx(e.id,
+          kind: _kind,
+          accountId: _account,
+          amount: amount,
+          categoryId: _category,
+          label: _label.text.trim(),
+          status: _planned ? TxStatus.planned : TxStatus.confirmed);
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Opération modifiée.')));
+      return;
     }
     ref.read(storeProvider.notifier).addTx(
           kind: _kind,
@@ -273,7 +321,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               child: Text(_error!, style: tt(context).bodyMedium!.copyWith(color: Tone.danger)),
             ),
           const SizedBox(height: Space.lg),
-          FilledButton(onPressed: _save, child: const Text('Enregistrer')),
+          FilledButton(onPressed: _save, child: Text(widget.editing == null ? 'Enregistrer' : 'Enregistrer les modifications')),
         ],
       ),
     );

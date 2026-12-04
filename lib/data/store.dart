@@ -369,6 +369,38 @@ class Store extends Notifier<AppState> {
     unawaited(_saveOp(op).then((_) => syncNow()));
   }
 
+  /// Rewrites an operation (kind, amount, account, category, label, planned or not); date and debt link are kept.
+  void updateTx(String id, {required TxKind kind, required String accountId, required int amount,
+      String? categoryId, String label = '', required TxStatus status}) {
+    final old = state.txs.firstWhere((t) => t.id == id);
+    final tx = Tx(
+      id: id, kind: kind, accountId: accountId, toAccountId: old.toAccountId, amount: amount, fee: old.fee,
+      categoryId: categoryId, label: label, status: status, date: old.date, debtId: old.debtId,
+      sync: SyncState.pending, version: old.version + 1,
+    );
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, baseVersion: old.sync == SyncState.synced ? old.version : null);
+    state = state.copyWith(txs: [for (final t in state.txs) t.id == id ? tx : t], queue: [...state.queue, op]);
+    unawaited(_saveTx(tx));
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
+  /// Removes an operation here at once; the server marks it deleted (balances recomputed there too).
+  void deleteTx(String id) {
+    final old = state.txs.firstWhere((t) => t.id == id);
+    final dropped = state.queue.where((o) => o.recordId == id).toList();
+    for (final o in dropped) {
+      unawaited(_db?.remove('sync_queue', o.opId));
+    }
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, action: 'delete',
+        baseVersion: old.sync == SyncState.synced ? old.version : null);
+    state = state.copyWith(
+      txs: state.txs.where((t) => t.id != id).toList(),
+      queue: [...state.queue.where((o) => o.recordId != id), op],
+    );
+    unawaited(_db?.remove('transactions', id));
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
   Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
     if (state.mode == AppMode.demo) {
       final a = Account(id: _uuid.v4(), name: name, type: type, initialBalance: initial, protectedReserve: protectedReserve, color: Tone.amber);
@@ -714,7 +746,7 @@ class Store extends Notifier<AppState> {
     if (op.server != null && _cats != null) {
       final serverTx = txFromJson(op.server!, _cats!);
       await _saveTx(serverTx);
-      txs = [for (final t in txs) t.id == serverTx.id ? serverTx : t];
+      txs = _sorted([serverTx, ...txs.where((t) => t.id != serverTx.id)]); // also restores a refused delete
     } else {
       await _db?.remove('transactions', op.recordId);
       txs = txs.where((t) => t.id != op.recordId).toList();
