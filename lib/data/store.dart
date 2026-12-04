@@ -102,10 +102,7 @@ class AppState {
   final ({int needs, int wants, int savings}) split;
 
   /// [amount] split by [split]; savings gets the rounding remainder so the parts add up exactly.
-  ({int needs, int wants, int savings}) allocate(int amount) {
-    final n = amount * split.needs ~/ 100, w = amount * split.wants ~/ 100;
-    return (needs: n, wants: w, savings: amount - n - w);
-  }
+  ({int needs, int wants, int savings}) allocate(int amount) => splitAmount(amount, split);
 
   List<Account> get savingsAccounts => activeAccounts.where((a) => a.type == AccountType.savings).toList();
   int get savingsBalance => savingsAccounts.fold(0, (s, a) => s + balanceOf(a));

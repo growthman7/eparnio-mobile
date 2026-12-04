@@ -1,5 +1,6 @@
 import 'package:eparnio_mobile/data/store.dart';
 import 'package:eparnio_mobile/domain/models.dart';
+import 'package:eparnio_mobile/domain/simulator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,5 +27,12 @@ void main() {
     expect(s.monthSaved, 25000);
     expect(s.savingsBalance, 25000);
     expect(s.realTotal, 100000); // moving money aside does not change what you own
+  });
+
+  test('salary simulation: goals are reached one after the other with the savings part', () {
+    final a = splitAmount(300000, (needs: 50, wants: 30, savings: 20));
+    expect(a, (needs: 150000, wants: 90000, savings: 60000));
+    expect(goalMonths([120000, 100000, 0], a.savings), [2, 4, 4]); // 220 000 needs 3.7 months → 4
+    expect(goalMonths([50000], 0), isNull);
   });
 }

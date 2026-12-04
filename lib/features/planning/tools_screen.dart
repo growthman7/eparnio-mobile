@@ -11,6 +11,7 @@ import '../debts/debts_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
 import '../savings/savings_screen.dart';
+import '../simulator/salary_simulator_screen.dart';
 import '../simulator/simulator_screen.dart';
 import 'planner_screen.dart';
 
@@ -21,6 +22,7 @@ class ToolsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final tools = <(IconData, String, String, Color, Widget)>[
       (Icons.calculate_outlined, 'Simulateur', 'Comptant ou crédit', Tone.lime, const SimulatorScreen()),
+      (Icons.payments_outlined, 'Salaire 50/30/20', 'Simuler à partir du salaire', Tone.sky, const SalarySimulatorScreen()),
       (Icons.insights_rounded, 'Prévisions', '30 à 365 jours', Tone.sky, const AnalyticsScreen(forecast: true)),
       (Icons.donut_large_rounded, 'Budgets', 'Plafonds et alertes', Tone.amber, const BudgetsScreen()),
       (Icons.account_balance_wallet_outlined, 'Comptes', 'Espèces, Mobile Money, banque', Tone.teal, const AccountsScreen()),

@@ -100,3 +100,19 @@ CreditPlan simulateCredit({
   }
   return CreditPlan(principal, installment, totalInterest, fees, rows);
 }
+
+/// [amount] split by percentages (summing to 100); savings gets the rounding remainder so the parts add up exactly.
+({int needs, int wants, int savings}) splitAmount(int amount, ({int needs, int wants, int savings}) pct) {
+  final n = amount * pct.needs ~/ 100, w = amount * pct.wants ~/ 100;
+  return (needs: n, wants: w, savings: amount - n - w);
+}
+
+/// Months until each goal is reached when [perMonth] of savings funds them one after the other,
+/// in the given order. Null when nothing is saved.
+List<int>? goalMonths(List<int> missingInOrder, int perMonth) {
+  if (perMonth <= 0) return null;
+  var total = 0;
+  return [
+    for (final m in missingInOrder) (total += m) == 0 ? 0 : (total + perMonth - 1) ~/ perMonth,
+  ];
+}

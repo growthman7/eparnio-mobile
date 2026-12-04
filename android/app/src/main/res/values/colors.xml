@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- EPARNIO background (Tone.bg), shown before Flutter draws its first frame. -->
+    <color name="eparnio_bg">#0A0B08</color>
+</resources>
