@@ -12,6 +12,7 @@ import '../../shared/widgets/logo_mark.dart';
 import '../../shared/widgets/ui.dart';
 import '../accounts/accounts_screen.dart';
 import '../budgets/budgets_screen.dart';
+import '../savings/savings_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../simulator/simulator_screen.dart';
 import '../transactions/add_transaction_sheet.dart';
@@ -62,7 +63,7 @@ class DashboardScreen extends ConsumerWidget {
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               _Quick(Icons.south_west_rounded, 'Revenu', () => showAddTransaction(context, kind: TxKind.income)),
               _Quick(Icons.north_east_rounded, 'Dépense', () => showAddTransaction(context, kind: TxKind.expense)),
-              _Quick(Icons.swap_horiz_rounded, 'Transfert', () => showAddTransaction(context, kind: TxKind.transfer)),
+              _Quick(Icons.savings_outlined, 'Épargne', () => Navigator.of(context).push(DoorRoute(const SavingsScreen()))),
               _Quick(Icons.donut_large_rounded, 'Budgets',
                   () => Navigator.of(context).push(DoorRoute(const BudgetsScreen()))),
             ]),

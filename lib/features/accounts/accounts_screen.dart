@@ -7,7 +7,6 @@ import '../../core/theme/tokens.dart';
 import '../../data/store.dart';
 import '../../domain/models.dart';
 import '../../shared/widgets/ui.dart';
-import '../transactions/add_transaction_sheet.dart';
 
 class AccountsScreen extends ConsumerWidget {
   const AccountsScreen({super.key});
@@ -16,15 +15,7 @@ class AccountsScreen extends ConsumerWidget {
     final s = ref.watch(storeProvider);
     return ScreenScaffold(
       title: 'Comptes',
-      action: Row(mainAxisSize: MainAxisSize.min, children: [
-        RoundButton(
-          icon: Icons.swap_horiz_rounded,
-          label: 'Transférer',
-          onTap: () => showAddTransaction(context, kind: TxKind.transfer),
-        ),
-        const SizedBox(width: Space.sm),
-        RoundButton(icon: Icons.add_rounded, label: 'Nouveau compte', onTap: () => showNewAccount(context)),
-      ]),
+      action: RoundButton(icon: Icons.add_rounded, label: 'Nouveau compte', onTap: () => showNewAccount(context)),
       children: [
         Text('Solde réel total', style: tt(context).labelMedium),
         Text(fcfa(s.realTotal), style: tt(context).displayMedium),

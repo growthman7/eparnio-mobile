@@ -160,11 +160,11 @@ class TxTile extends StatelessWidget {
           const SizedBox(width: Space.md),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tx.label.isEmpty ? (cat?.name ?? 'Transfert') : tx.label,
+              Text(tx.label.isEmpty ? (cat?.name ?? 'Épargne') : tx.label,
                   style: tt(context).titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
               Text(
-                [dayFmt.format(tx.date), if (accountName != null) accountName!, if (tx.kind == TxKind.transfer) 'Transfert interne'].join(' · '),
+                [dayFmt.format(tx.date), if (accountName != null) accountName!, if (tx.kind == TxKind.transfer) 'Épargne'].join(' · '),
                 style: tt(context).labelMedium,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

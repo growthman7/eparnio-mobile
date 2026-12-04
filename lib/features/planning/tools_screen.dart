@@ -10,6 +10,7 @@ import '../budgets/budgets_screen.dart';
 import '../debts/debts_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
+import '../savings/savings_screen.dart';
 import '../simulator/simulator_screen.dart';
 import 'planner_screen.dart';
 
@@ -22,7 +23,8 @@ class ToolsScreen extends StatelessWidget {
       (Icons.calculate_outlined, 'Simulateur', 'Comptant ou crédit', Tone.lime, const SimulatorScreen()),
       (Icons.insights_rounded, 'Prévisions', '30 à 365 jours', Tone.sky, const AnalyticsScreen(forecast: true)),
       (Icons.donut_large_rounded, 'Budgets', 'Plafonds et alertes', Tone.amber, const BudgetsScreen()),
-      (Icons.account_balance_wallet_outlined, 'Comptes', 'Soldes et transferts', Tone.teal, const AccountsScreen()),
+      (Icons.account_balance_wallet_outlined, 'Comptes', 'Espèces, Mobile Money, banque', Tone.teal, const AccountsScreen()),
+      (Icons.savings_outlined, 'Épargne', 'Mettre de côté, retirer', Tone.lime, const SavingsScreen()),
       (Icons.call_split_rounded, 'Répartir', 'Planifier l\'épargne', Tone.indigo, const PlannerScreen()),
       (Icons.event_repeat_rounded, 'Dettes', 'Échéances', Tone.rose, const DebtsScreen()),
       (Icons.bar_chart_rounded, 'Statistiques', 'Rapports et exports', Tone.leaf, const AnalyticsScreen()),

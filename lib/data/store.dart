@@ -84,6 +84,7 @@ class AppState {
     this.online = true,
     this.syncing = false,
     this.syncMessage,
+    this.split = (needs: 50, wants: 30, savings: 20),
   });
   final DateTime today;
   final String userName;
@@ -96,6 +97,30 @@ class AppState {
   final AppMode mode;
   final bool online, syncing;
   final String? syncMessage;
+
+  /// Share of income given to needs, wants and savings, in % (sums to 100). Editable.
+  final ({int needs, int wants, int savings}) split;
+
+  /// [amount] split by [split]; savings gets the rounding remainder so the parts add up exactly.
+  ({int needs, int wants, int savings}) allocate(int amount) {
+    final n = amount * split.needs ~/ 100, w = amount * split.wants ~/ 100;
+    return (needs: n, wants: w, savings: amount - n - w);
+  }
+
+  List<Account> get savingsAccounts => activeAccounts.where((a) => a.type == AccountType.savings).toList();
+  int get savingsBalance => savingsAccounts.fold(0, (s, a) => s + balanceOf(a));
+
+  /// Net amount moved into savings accounts this month (deposits minus withdrawals).
+  int get monthSaved {
+    final ids = savingsAccounts.map((a) => a.id).toSet();
+    var net = 0;
+    for (final t in txs) {
+      if (t.kind != TxKind.transfer || !t.isConfirmed || t.date.isBefore(monthStart)) continue;
+      if (ids.contains(t.toAccountId)) net += t.amount;
+      if (ids.contains(t.accountId)) net -= t.amount;
+    }
+    return net;
+  }
 
   DateTime get monthStart => DateTime(today.year, today.month, 1);
   DateTime get monthEnd => DateTime(today.year, today.month + 1, 1);
@@ -157,6 +182,7 @@ class AppState {
     bool? syncing,
     String? syncMessage,
     bool clearMessage = false,
+    ({int needs, int wants, int savings})? split,
   }) =>
       AppState(
         today: today,
@@ -171,6 +197,7 @@ class AppState {
         online: online ?? this.online,
         syncing: syncing ?? this.syncing,
         syncMessage: clearMessage ? null : (syncMessage ?? this.syncMessage),
+        split: split ?? this.split,
       );
 }
 
@@ -242,6 +269,10 @@ class Store extends Notifier<AppState> {
       } else {
         // Demo: the sample data plus anything the user created on this device.
         state = state.copyWith(txs: _sorted([...local, ...state.txs]), queue: queue);
+      }
+      if (await _db!.meta('split') case final sp?) {
+        final p = sp.split(',').map(int.parse).toList();
+        state = state.copyWith(split: (needs: p[0], wants: p[1], savings: p[2]));
       }
     } finally {
       if (!_ready.isCompleted) _ready.complete();
@@ -626,6 +657,30 @@ class Store extends Notifier<AppState> {
     if (d == null) return null;
     if (o.entity == 'budget') return budgetToJson(_budgetFromDoc(d), cats, state.today);
     return {...d}..remove('entity');
+  }
+
+  // shortcut: the split is kept on this device only; sync it with the profile if users switch phones.
+  void setSplit(int needs, int wants, int savings) {
+    state = state.copyWith(split: (needs: needs, wants: wants, savings: savings));
+    unawaited(_db?.setMeta('split', '$needs,$wants,$savings'));
+  }
+
+  /// Puts money aside (deposit) or takes it back (withdraw): a move between [accountId] and the
+  /// savings account, created on first use. Returns an error message, or null.
+  Future<String?> moveSavings({required int amount, required String accountId, required bool deposit}) async {
+    if (state.savingsAccounts.isEmpty) {
+      final err = await createAccount(name: 'Épargne', type: AccountType.savings, initial: 0);
+      if (err != null) return err;
+    }
+    final saving = state.savingsAccounts.first.id;
+    addTx(
+      kind: TxKind.transfer,
+      accountId: deposit ? accountId : saving,
+      toAccountId: deposit ? saving : accountId,
+      amount: amount,
+      label: deposit ? 'Mise de côté' : "Retrait d'épargne",
+    );
+    return null;
   }
 
   void setOnline(bool v) {

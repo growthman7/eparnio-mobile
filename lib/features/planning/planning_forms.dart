@@ -542,3 +542,80 @@ class _RepaySheetState extends ConsumerState<_RepaySheet> {
     );
   }
 }
+
+// --- 50/30/20 split ------------------------------------------------------------------
+
+Future<void> showEditSplit(BuildContext context) => _sheet(context, const _SplitSheet());
+
+class _SplitSheet extends ConsumerStatefulWidget {
+  const _SplitSheet();
+  @override
+  ConsumerState<_SplitSheet> createState() => _SplitSheetState();
+}
+
+class _SplitSheetState extends ConsumerState<_SplitSheet> {
+  late final _fields = () {
+    final sp = ref.read(storeProvider).split;
+    return [for (final v in [sp.needs, sp.wants, sp.savings]) TextEditingController(text: '$v')];
+  }();
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in _fields) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  List<int> get _values => [for (final c in _fields) parseAmount(c.text) ?? 0];
+
+  void _save() {
+    final v = _values;
+    final sum = v.fold(0, (a, b) => a + b);
+    if (sum != 100) return setState(() => _error = 'Le total doit faire 100 % (actuellement $sum %).');
+    ref.read(storeProvider.notifier).setSplit(v[0], v[1], v[2]);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sum = _values.fold(0, (a, b) => a + b);
+    return _Form(
+      title: 'Répartition des revenus',
+      action: 'Enregistrer',
+      onSave: _save,
+      error: _error,
+      children: [
+        Text('Chaque revenu est réparti entre ces trois parts. Total : $sum %', style: tt(context).bodyMedium),
+        const SizedBox(height: Space.md),
+        for (final (i, (label, hint)) in const [
+          ('Besoins', 'Logement, alimentation, transport, santé, factures…'),
+          ('Envies', 'Loisirs, achats, abonnements…'),
+          ('Épargne', 'Mis de côté dans Épargne'),
+        ].indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.md),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: tt(context).titleMedium),
+                  Text(hint, style: tt(context).labelSmall),
+                ]),
+              ),
+              SizedBox(
+                width: 96,
+                child: TextField(
+                  controller: _fields[i],
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.end,
+                  onChanged: (_) => setState(() => _error = null),
+                  decoration: const InputDecoration(suffixText: '%', isDense: true),
+                ),
+              ),
+            ]),
+          ),
+      ],
+    );
+  }
+}

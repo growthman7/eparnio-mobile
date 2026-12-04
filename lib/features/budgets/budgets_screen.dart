@@ -20,10 +20,14 @@ class BudgetsScreen extends ConsumerWidget {
     // 50/30/20 is a configurable starting point, not a rule (spec §7).
     int group(CategoryGroup g) =>
         spent.entries.where((e) => categoryById(e.key).group == g).fold(0, (a, e) => a + e.value);
+    String names(CategoryGroup g) =>
+        categories.where((c) => c.kind == TxKind.expense && c.group == g).map((c) => c.name).join(', ');
+    final a = s.allocate(income);
+    final sp = s.split;
     final rows = [
-      ('Besoins', 50, group(CategoryGroup.needs), Tone.indigo),
-      ('Envies', 30, group(CategoryGroup.wants), Tone.rose),
-      ('Épargne', 20, s.goals.fold(0, (a, g) => a + g.contributions.where((c) => !c.date.isBefore(s.monthStart)).fold(0, (x, c) => x + c.amount)), Tone.lime),
+      ('Besoins', sp.needs, a.needs, group(CategoryGroup.needs), Tone.indigo, names(CategoryGroup.needs)),
+      ('Envies', sp.wants, a.wants, group(CategoryGroup.wants), Tone.rose, names(CategoryGroup.wants)),
+      ('Épargne', sp.savings, a.savings, s.monthSaved, Tone.lime, 'Sommes mises de côté dans Épargne'),
     ];
     var i = 0;
     return ScreenScaffold(
@@ -34,16 +38,23 @@ class BudgetsScreen extends ConsumerWidget {
           index: i++,
           child: Panel(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Répartition 50/30/20', style: tt(context).titleMedium),
-              Text('Sur ${fcfa(income)} de revenus ce mois. Modifiable dans votre profil.', style: tt(context).bodyMedium),
+              Row(children: [
+                Expanded(
+                  child: Text('Répartition ${sp.needs}/${sp.wants}/${sp.savings}', style: tt(context).titleMedium),
+                ),
+                TextButton(onPressed: () => showEditSplit(context), child: const Text('Modifier')),
+              ]),
+              Text('Vos ${fcfa(income)} de revenus du mois sont répartis automatiquement.', style: tt(context).bodyMedium),
               const SizedBox(height: Space.lg),
-              for (final (label, target, used, color) in rows) ...[
+              for (final (label, pctOf, alloc, used, color, members) in rows) ...[
                 Row(children: [
-                  Expanded(child: Text('$label · $target %', style: tt(context).titleMedium)),
-                  Text('${fcfaCompact(used)} / ${fcfaCompact(income * target ~/ 100)}', style: tt(context).labelMedium),
+                  Expanded(child: Text('$label · $pctOf %', style: tt(context).titleMedium)),
+                  Text('${fcfaCompact(used)} / ${fcfa(alloc)}', style: tt(context).labelMedium),
                 ]),
                 const SizedBox(height: Space.sm),
-                ProgressLine(value: income == 0 ? 0 : used / (income * target / 100), color: color, height: 8),
+                ProgressLine(value: alloc == 0 ? 0 : used / alloc, color: color, height: 8),
+                const SizedBox(height: Space.xs),
+                Text(members, style: tt(context).labelSmall),
                 const SizedBox(height: Space.lg),
               ],
             ]),

@@ -7,6 +7,7 @@ import '../../domain/models.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/store.dart';
 import '../../shared/widgets/ui.dart';
+import '../planning/planning_forms.dart';
 import '../onboarding/welcome_screen.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -108,7 +109,7 @@ class ProfileScreen extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
           child: Column(children: [
             row(Icons.download_outlined, 'Exporter mes données', 'CSV, XLSX ou PDF', onTap: () => soon('Export')),
-            row(Icons.tune_rounded, 'Répartition 50/30/20', 'Besoins, envies, épargne', onTap: () => soon('Réglage')),
+            row(Icons.tune_rounded, 'Répartition 50/30/20', 'Besoins, envies, épargne', onTap: () => showEditSplit(context)),
             row(Icons.delete_outline_rounded, 'Demander la suppression', 'Traitée par nos équipes',
                 color: Tone.danger, onTap: () => soon('Suppression')),
           ]),

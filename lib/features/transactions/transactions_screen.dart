@@ -47,7 +47,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       _Filter.all: 'Tout',
       _Filter.income: 'Revenus',
       _Filter.expense: 'Dépenses',
-      _Filter.transfer: 'Transferts',
+      _Filter.transfer: 'Épargne',
       _Filter.planned: 'Prévues',
     };
     var i = 0;
