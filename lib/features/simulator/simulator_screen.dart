@@ -50,7 +50,7 @@ class _SimulatorScreenState extends ConsumerState<SimulatorScreen> {
         // Rate typed as "12" or "12,5" → basis points without floats.
         final parts = _rate.text.trim().replaceAll('.', ',').split(',');
         final whole = int.tryParse(parts[0]) ?? 0;
-        final frac = parts.length > 1 ? int.tryParse((parts[1] + '00').substring(0, 2)) ?? 0 : 0;
+        final frac = parts.length > 1 ? int.tryParse(('${parts[1]} 00').substring(0, 2)) ?? 0 : 0;
         try {
           _plan = simulateCredit(
             price: price,

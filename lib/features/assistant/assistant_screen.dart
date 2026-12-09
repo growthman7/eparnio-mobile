@@ -36,13 +36,20 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     final amount = parseAmount(q);
     if ((l.contains('acheter') || l.contains('achat') || l.contains('offrir')) && amount != null && amount > 0) {
       final r = simulatePurchase(amount, s.situation, s.today);
-      return switch (r.verdict) {
-        Verdict.affordableNow => 'Oui : après cet achat de ${fcfa(amount)}, il vous resterait ${fcfa(r.afterPurchase)} mobilisables, sans toucher à vos objectifs.',
-        Verdict.withGoalImpact => 'C\'est possible, mais cela prendrait ${fcfa(r.goalImpact)} prévus pour vos objectifs ce mois-ci.',
-        Verdict.wait => 'Je vous conseille d\'attendre : à votre rythme, vous pourriez le payer sereinement vers le ${longFmt.format(r.waitUntil!)}.',
-        Verdict.notAffordable => 'Cet achat dépasse ce que vos revenus permettent de dégager dans un délai raisonnable.',
-      } +
-          '\n\nHypothèses : réserves protégées exclues, dépenses essentielles et échéances des 30 prochains jours déduites une seule fois.';
+      final message = switch (r.verdict) {
+        Verdict.affordableNow =>
+          'Oui : après cet achat de ${fcfa(amount)}, il vous resterait ${fcfa(r.afterPurchase)} mobilisables, sans toucher à vos objectifs.',
+        Verdict.withGoalImpact =>
+          "C'est possible, mais cela prendrait ${fcfa(r.goalImpact)} prévus pour vos objectifs ce mois-ci.",
+        Verdict.wait => r.waitUntil != null
+            ? 'Je vous conseille d\'attendre : à votre rythme, vous pourriez le payer sereinement vers le ${longFmt.format(r.waitUntil!)}.'
+            : 'Je vous conseille d\'attendre de renforcer votre épargne avant cet achat.',
+        Verdict.notAffordable =>
+          'Cet achat dépasse ce que vos revenus permettent de dégager dans un délai raisonnable.',
+      };
+
+      return '$message\n\nHypothèses : réserves protégées exclues, dépenses essentielles et échéances des 30 prochains jours déduites une seule fois.';
+
     }
     if (l.contains('dépens') || l.contains('depens')) {
       if (l.contains('où') || l.contains('part') || l.contains('catégor')) {
