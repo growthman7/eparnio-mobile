@@ -33,9 +33,9 @@ abstract final class Radii {
 }
 
 abstract final class Motion {
-  static const fast = Duration(milliseconds: 180);
-  static const base = Duration(milliseconds: 320);
-  static const slow = Duration(milliseconds: 620);
+  static const fast = Duration(milliseconds: 60);
+  static const base = Duration(milliseconds: 180);
+  static const slow = Duration(milliseconds: 320);
   static const outExpo = Cubic(0.16, 1, 0.3, 1);
   static const spring = Cubic(0.34, 1.36, 0.64, 1);
 }
