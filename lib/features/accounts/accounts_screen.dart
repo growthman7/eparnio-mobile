@@ -22,6 +22,7 @@ class AccountsScreen extends ConsumerWidget {
         const SizedBox(height: Space.xl),
         for (final (i, a) in s.accounts.indexed)
           FlipIn(
+            key: ValueKey(a.id),
             index: i,
             child: Padding(
               padding: const EdgeInsets.only(bottom: Space.md),
@@ -34,16 +35,45 @@ class AccountsScreen extends ConsumerWidget {
 }
 
 /// Tap to flip the card in 3D and see the account's details on the back.
-class _FlipAccount extends StatefulWidget {
+class _FlipAccount extends ConsumerStatefulWidget {
   const _FlipAccount({required this.account, required this.state});
   final Account account;
   final AppState state;
   @override
-  State<_FlipAccount> createState() => _FlipAccountState();
+  ConsumerState<_FlipAccount> createState() => _FlipAccountState();
 }
 
-class _FlipAccountState extends State<_FlipAccount> {
-  bool _back = false;
+class _FlipAccountState extends ConsumerState<_FlipAccount> {
+  bool _back = false; 
+  
+  void _confirmDelete(Account a, bool? back) {
+    final notifier = ref.read(storeProvider.notifier);
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Supprimer le compte'),
+        content: const Text('Êtes-vous sûr de vouloir supprimer ce compte ?'),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          Center(
+            child:  TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
+            )
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              notifier.deleteAccount(a.id);
+              if (back == true) setState(() => _back = false);
+            },
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = widget.account;
@@ -67,13 +97,29 @@ class _FlipAccountState extends State<_FlipAccount> {
               child: SizedBox(
                 height: 96,
                 child: showBack
-                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Solde initial ${fcfa(a.initialBalance)}', style: tt(context).bodyLarge),
-                        Text('${txs.length} opérations · $planned prévue(s)', style: tt(context).bodyMedium),
-                        Text('Devise ${a.currency}${a.protectedReserve ? ' · réserve protégée' : ''}', style: tt(context).bodyMedium),
-                        const Spacer(),
-                        Text('Touchez pour revenir', style: tt(context).labelSmall),
-                      ])
+                    ? 
+                    Row(children : [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('Solde initial ${fcfa(a.initialBalance)}', style: tt(context).bodyLarge),
+                          Text('${txs.length} opérations · $planned prévue(s)', style: tt(context).bodyMedium),
+                          Text('Devise ${a.currency}${a.protectedReserve ? ' · réserve protégée' : ''}', style: tt(context).bodyMedium),
+                          const Spacer(),
+                          Text('Touchez pour revenir', style: tt(context).labelSmall),
+                        ]),
+                      ),
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end, 
+                        children: [
+                          RoundButton(
+                            icon: Icons.delete_rounded,
+                            label: 'Supprimer',
+                            onTap: () => _confirmDelete(a, _back),
+                          ),
+                        ],
+                      ),
+                    ])
                     : Row(children: [
                         IconBubble(a.type.icon, color: a.color, size: 52),
                         const SizedBox(width: Space.lg),
@@ -95,11 +141,11 @@ class _FlipAccountState extends State<_FlipAccount> {
 }
 
 Future<void> showNewAccount(BuildContext context) => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const _NewAccountSheet(),
-    );
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  builder: (_) => const _NewAccountSheet(),
+);
 
 /// Common operators and banks in Côte d'Ivoire; picking one names the account. Entries stay manual.
 const _providers = {
@@ -140,10 +186,12 @@ class _NewAccountSheetState extends ConsumerState<_NewAccountSheet> {
           protectedReserve: _reserve,
         );
     if (!mounted) return;
-    if (err != null) return setState(() {
-          _busy = false;
-          _error = err;
-        });
+    if (err != null) {
+      return setState(() {
+        _busy = false;
+        _error = err;
+      });
+    }
     Navigator.pop(context);
   }
 
