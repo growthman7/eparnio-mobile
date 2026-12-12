@@ -207,7 +207,7 @@ class Store extends Notifier<AppState> {
   CategoryMap? _cats;
   final _ready = Completer<void>();
 
-  /// Planning records (goals, contributions, budgets, debts) as API-shaped JSON tagged with `entity`.
+  /// Planning records (goals, contributions, budgets, debts, accounts) as API-shaped JSON tagged with `entity`.
   /// They are the source of truth in connected mode; the state lists are derived from them.
   final _docs = <String, Map<String, dynamic>>{};
 
@@ -396,6 +396,13 @@ class Store extends Notifier<AppState> {
     );
     unawaited(_db?.remove('transactions', id));
     unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
+  void deleteAccount(String id) {
+    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
+    if (state.mode == AppMode.connected || state.mode == AppMode.demo) {
+      _queuePlanning('account', {..._docs[id]!, 'deleted': true});
+    }
   }
 
   Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
