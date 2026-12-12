@@ -43,6 +43,29 @@ void showTxActions(BuildContext context, WidgetRef ref, Tx t) {
   ]);
 }
 
+/// Delete an account: confirm, then delete all its operations and recalculate the other accounts' balances.
+void showAccountActions(BuildContext context, WidgetRef ref, Account a) {
+  final n = ref.read(storeProvider.notifier);
+  showActions(context, a.name, [
+    (
+      Icons.delete_outline_rounded,
+      'Supprimer le compte',
+      () async {
+        final ok = await confirmArchive(context,
+            title: 'Supprimer « ${a.name} » ?',
+            body: 'Le compte est effacé et toutes ses opérations sont supprimées. '
+                'Le solde des autres comptes est recalculé.',
+            action: 'Supprimer');
+        if (ok) n.deleteAccount(a.id);
+      },
+      true,
+    ),
+  ]);
+}
+/// The account is archived, not deleted, so that its operations remain in the history.
+
+
+
 class AddTransactionSheet extends ConsumerStatefulWidget {
   const AddTransactionSheet({super.key, this.initialKind = TxKind.expense, this.editing});
   final TxKind initialKind;
