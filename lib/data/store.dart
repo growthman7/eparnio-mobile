@@ -332,11 +332,13 @@ class Store extends Notifier<AppState> {
     required TxKind kind,
     required String accountId,
     required int amount,
+    DateTime? date,
     String? toAccountId,
     String? categoryId,
     String label = '',
     TxStatus status = TxStatus.confirmed,
     String? debtId,
+
   }) {
     final tx = Tx(
       id: _uuid.v4(),
@@ -347,7 +349,7 @@ class Store extends Notifier<AppState> {
       categoryId: kind == TxKind.transfer ? null : categoryId,
       label: label,
       status: status,
-      date: DateTime.now(),
+      date: date ?? DateTime.now(),
       debtId: debtId,
       sync: SyncState.pending,
     );
@@ -368,11 +370,11 @@ class Store extends Notifier<AppState> {
 
   /// Rewrites an operation (kind, amount, account, category, label, planned or not); date and debt link are kept.
   void updateTx(String id, {required TxKind kind, required String accountId, required int amount,
-      String? categoryId, String label = '', required TxStatus status}) {
+      String? categoryId, String label = '', DateTime? date, required TxStatus status}) {
     final old = state.txs.firstWhere((t) => t.id == id);
     final tx = Tx(
       id: id, kind: kind, accountId: accountId, toAccountId: old.toAccountId, amount: amount, fee: old.fee,
-      categoryId: categoryId, label: label, status: status, date: old.date, debtId: old.debtId,
+      categoryId: categoryId, label: label, status: status, date: date ?? old.date, debtId: old.debtId,
       sync: SyncState.pending, version: old.version + 1,
     );
     final op = SyncOp(opId: _uuid.v4(), recordId: id, baseVersion: old.sync == SyncState.synced ? old.version : null);
@@ -400,7 +402,7 @@ class Store extends Notifier<AppState> {
 
   void deleteAccount(String id) {
     state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
-    if (state.mode == AppMode.connected || state.mode == AppMode.demo) {
+    if (state.mode == AppMode.connected) {
       _queuePlanning('account', {..._docs[id]!, 'deleted': true});
     }
   }
