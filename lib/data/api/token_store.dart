@@ -11,6 +11,7 @@ class TokenStore {
 
   String? get access => _access;
   String? get refresh => _refresh;
+  bool get hasSession => _refresh != null;
 
   Future<void> load() async {
     _access = await _s.read(key: 'access');
