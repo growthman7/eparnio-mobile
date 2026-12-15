@@ -63,8 +63,7 @@ void showAccountActions(BuildContext context, WidgetRef ref, Account a) {
   ]);
 }
 /// The account is archived, not deleted, so that its operations remain in the history.
-
-
+/// The account can be restored in the Accounts screen.
 
 class AddTransactionSheet extends ConsumerStatefulWidget {
   const AddTransactionSheet({super.key, this.initialKind = TxKind.expense, this.editing});
@@ -92,11 +91,14 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
       _label.text = e.label;
       _category = e.categoryId;
       _planned = !e.isConfirmed;
+      _date = e.date;
     }
   }
   String? _category;
   bool _planned = false;
   String? _error;
+  DateTime? _date;
+
 
   @override
   void dispose() {
@@ -137,6 +139,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
           amount: amount,
           categoryId: _category,
           label: _label.text.trim(),
+          date: _date,
           status: _planned ? TxStatus.planned : TxStatus.confirmed);
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Opération modifiée.')));
@@ -148,6 +151,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
           amount: amount,
           categoryId: _category,
           label: _label.text.trim(),
+          date: _date,
           status: _planned ? TxStatus.planned : TxStatus.confirmed,
         );
     final s = ref.read(storeProvider);
@@ -328,6 +332,31 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
             ],
           const SizedBox(height: Space.lg),
           TextField(controller: _label, decoration: const InputDecoration(labelText: 'Libellé (facultatif)')),
+          //Ajouter un champ pour la date de l'opération, par défaut aujourd'hui, mais modifiable.
+          const SizedBox(height: Space.lg),
+          TextField(
+            readOnly: true, // Empêche la saisie au clavier
+            controller: TextEditingController(
+              text: _date == null
+                  ? ''
+                  : '${_date!.day.toString().padLeft(2, '0')}/${_date!.month.toString().padLeft(2, '0')}/${_date!.year}',
+            ),
+            decoration: const InputDecoration(
+              labelText: 'Date',
+              suffixIcon: Icon(Icons.calendar_today_rounded),
+            ),
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _date ?? DateTime.now(),
+                firstDate: DateTime(2000),
+                lastDate: DateTime(2100),
+              );
+              if (picked != null) {
+                setState(() => _date = picked);
+              }
+            },
+          ),
           const SizedBox(height: Space.md),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
