@@ -401,10 +401,13 @@ class Store extends Notifier<AppState> {
   }
 
   void deleteAccount(String id) {
-    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
-    if (state.mode == AppMode.connected) {
-      _queuePlanning('account', {..._docs[id]!, 'deleted': true});
+    final dropped = state.queue.where((o) => o.recordId == id).toList();
+    for (final o in dropped) {
+      unawaited(_db?.remove('sync_queue', o.opId));
     }
+    _docs.remove(id);
+    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
+    unawaited(_db?.remove('accounts', id));
   }
 
   Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
@@ -583,6 +586,23 @@ class Store extends Notifier<AppState> {
     });
   }
 
+  void deleteDebt(String id) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(debts: state.debts.where((d) => d.id != id).toList());
+      return;
+    }
+    final dropped = state.queue.where((o) => o.recordId == id).toList();
+    for (final o in dropped) {
+      unawaited(_db?.remove('sync_queue', o.opId));
+    }
+    _docs.remove(id);
+    unawaited(_db?.remove('planning', id));
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, entity: 'debt', action: 'delete');
+    state = state.copyWith(queue: [...state.queue.where((o) => o.recordId != id), op]);
+    _applyPlanning();
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
+
   /// Repaid or abandoned: hidden, kept on the server with its repayments.
   void archiveDebt(String id) {
     if (state.mode == AppMode.demo) {
@@ -590,6 +610,15 @@ class Store extends Notifier<AppState> {
       return;
     }
     _queuePlanning('debt', {..._docs[id]!, 'archived': true});
+  }
+
+  ///Profile procedure
+  void updateUserName(String name) {
+    if (state.mode == AppMode.demo) {
+      state = state.copyWith(userName: name);
+      return;
+    }
+    _queuePlanning('profile', {'full_name': name});
   }
 
   /// One repayment = one expense linked to the debt (counted once), then the next due date moves on a month.
