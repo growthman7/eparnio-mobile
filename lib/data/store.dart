@@ -73,6 +73,7 @@ class SyncOp {
 class AppState {
   const AppState({
     required this.today,
+    required this.userId,
     required this.userName,
     required this.accounts,
     required this.txs,
@@ -87,6 +88,7 @@ class AppState {
     this.split = (needs: 50, wants: 30, savings: 20),
   });
   final DateTime today;
+  final String userId;
   final String userName;
   final List<Account> accounts;
   final List<Tx> txs;
@@ -183,6 +185,7 @@ class AppState {
   }) =>
       AppState(
         today: today,
+        userId: userId ?? this.userId,
         userName: userName ?? this.userName,
         accounts: accounts ?? this.accounts,
         txs: txs ?? this.txs,
@@ -224,6 +227,7 @@ class Store extends Notifier<AppState> {
 
   AppState _demoState(DateTime today) => AppState(
         today: today,
+        userId: 'demo_user',
         userName: 'Awa',
         accounts: seed.accounts,
         txs: seed.seedTransactions(today),
@@ -237,6 +241,7 @@ class Store extends Notifier<AppState> {
 
   AppState _emptyConnected(String name) => AppState(
         today: state.today,
+        userId: state.userId,
         userName: name,
         accounts: const [],
         txs: const [],
@@ -613,12 +618,13 @@ class Store extends Notifier<AppState> {
   }
 
   ///Profile procedure
-  void updateUserName(String name) {
+  void updateUserName(String userId, String name) {
     if (state.mode == AppMode.demo) {
       state = state.copyWith(userName: name);
       return;
     }
-    _queuePlanning('profile', {'full_name': name});
+    // _queuePlanning('profile', {'full_name': name});
+    
   }
 
   /// One repayment = one expense linked to the debt (counted once), then the next due date moves on a month.

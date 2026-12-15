@@ -572,7 +572,7 @@ class _ProfileSheetState extends ConsumerState<_ProfileSheet> {
   void _save() {
     final username = _username.text.trim();
     if (username.isEmpty) return setState(() => _error = 'Le nom d\'utilisateur ne peut pas être vide.');
-    ref.read(storeProvider.notifier).updateUserName(username);
+    ref.read(storeProvider.notifier).updateUserName(ref.read(storeProvider).userId, username);
     Navigator.pop(context);
   }
 
