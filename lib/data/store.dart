@@ -623,7 +623,7 @@ class Store extends Notifier<AppState> {
       state = state.copyWith(userName: name);
       return;
     }
-    // _queuePlanning('profile', {'full_name': name});
+    _queuePlanning('profile', {'full_name': name, 'user_id': userId});
     
   }
 
