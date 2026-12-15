@@ -543,6 +543,54 @@ class _RepaySheetState extends ConsumerState<_RepaySheet> {
   }
 }
 
+//Modifier mes données
+Future<void> showEditProfile(BuildContext context) => _sheet(context, const _ProfileSheet());
+
+class _ProfileSheet extends ConsumerStatefulWidget {
+  const _ProfileSheet();
+  @override
+  ConsumerState<_ProfileSheet> createState() => _ProfileSheetState();
+}
+
+class _ProfileSheetState extends ConsumerState<_ProfileSheet> {
+  final _username = TextEditingController();
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = ref.read(storeProvider);
+    _username.text = s.userName;
+  }
+
+  @override
+  void dispose() {
+    _username.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final username = _username.text.trim();
+    if (username.isEmpty) return setState(() => _error = 'Le nom d\'utilisateur ne peut pas être vide.');
+    ref.read(storeProvider.notifier).updateUserName(username);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => _Form(
+        title: 'Modifier mes données',
+        action: 'Enregistrer',
+        onSave: _save,
+        error: _error,
+        children: [
+          TextField(
+            controller: _username,
+            decoration: const InputDecoration(labelText: 'Nom d\'utilisateur'),
+          ),
+        ],
+      );
+}
+
 // --- 50/30/20 split ------------------------------------------------------------------
 
 Future<void> showEditSplit(BuildContext context) => _sheet(context, const _SplitSheet());

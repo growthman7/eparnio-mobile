@@ -108,6 +108,8 @@ class ProfileScreen extends ConsumerWidget {
         Panel(
           padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
           child: Column(children: [
+            //Modifer mes données (nom d'utilisateur, mot de passe, email, etc.) : pas encore implémenté  
+            row(Icons.person_outline_rounded, 'Modifier mes données', 'Nom, email, mot de passe', onTap: () => showEditProfile(context)),
             row(Icons.download_outlined, 'Exporter mes données', 'CSV, XLSX ou PDF', onTap: () => soon('Export')),
             row(Icons.tune_rounded, 'Répartition 50/30/20', 'Besoins, envies, épargne', onTap: () => showEditSplit(context)),
             row(Icons.delete_outline_rounded, 'Demander la suppression', 'Traitée par nos équipes',
