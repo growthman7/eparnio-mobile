@@ -185,7 +185,7 @@ class AppState {
   }) =>
       AppState(
         today: today,
-        userId: userId ?? this.userId,
+        userId: userId,
         userName: userName ?? this.userName,
         accounts: accounts ?? this.accounts,
         txs: txs ?? this.txs,
