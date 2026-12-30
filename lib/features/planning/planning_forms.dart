@@ -66,8 +66,7 @@ Future<bool> confirmArchive(BuildContext context, {required String title, requir
           TextButton(onPressed: () => Navigator.pop(c, true), child: Text(action)),
         ],
       ),
-    ) ==
-    true;
+    ) == true;
 
 /// Sheet frame shared by the three forms: title, fields, error, primary action.
 class _Form extends StatelessWidget {

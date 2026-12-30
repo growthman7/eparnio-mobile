@@ -78,6 +78,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   final _amount = TextEditingController();
   final _label = TextEditingController();
   late String _account;
+  late String _to;
 
   @override
   void initState() {
@@ -85,6 +86,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     // Money comes in or goes out of a spending account, not the savings one (see the Épargne screen).
     final accs = ref.read(storeProvider).activeAccounts.where((a) => a.type != AccountType.savings);
     _account = accs.isNotEmpty ? accs.first.id : '';
+    _to = accs.length > 1 ? accs.first.id : _account;
     if (widget.editing case final e?) {
       _account = e.accountId;
       _amount.text = '${e.amount}';
@@ -129,13 +131,23 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
       if (err != null) return setState(() => _error = err);
       _account = ref.read(storeProvider).accounts.lastWhere((a) => a.type == type).id;
     }
-    if (_category == null) {
+
+    if (_kind == TxKind.transfer && _to.isEmpty) {
+      return setState(() => _error = 'Choisissez un compte de destination.');
+    }
+
+    if (_kind == TxKind.transfer && _to == _account) {
+      return setState(() => _error = 'Choisissez un compte de destination différent.');
+    }
+
+    if (_kind != TxKind.transfer && _category == null) {
       return setState(() => _error = 'Choisissez une catégorie.');
     }
     if (widget.editing case final e?) {
       ref.read(storeProvider.notifier).updateTx(e.id,
           kind: _kind,
           accountId: _account,
+          toAccountId: _kind == TxKind.transfer ? _to : null,
           amount: amount,
           categoryId: _category,
           label: _label.text.trim(),
@@ -148,6 +160,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     ref.read(storeProvider.notifier).addTx(
           kind: _kind,
           accountId: _account,
+          toAccountId: _kind == TxKind.transfer ? _to : null,
           amount: amount,
           categoryId: _category,
           label: _label.text.trim(),
@@ -270,6 +283,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
             segments: const [
               ButtonSegment(value: TxKind.expense, label: Text('Dépense')),
               ButtonSegment(value: TxKind.income, label: Text('Revenu')),
+              ButtonSegment(value: TxKind.transfer, label: Text('Transfert')),
             ],
             selected: {_kind},
             showSelectedIcon: false,
@@ -277,6 +291,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
               _kind = v.first;
               _category = null;
               _error = null;
+              if (_kind == TxKind.transfer && _account.startsWith('type:')) _account = '';
             }),
             style: SegmentedButton.styleFrom(
               backgroundColor: Tone.surfaceHigh,
@@ -288,7 +303,8 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
             ),
           ),
           const SizedBox(height: Space.xl),
-          Text(income ? 'Montant reçu' : 'Montant dépensé', style: tt(context).titleMedium),
+          if (_kind == TxKind.transfer)
+            _accountPicker('Transférer depuis', _account, (v) => setState(() => _account = v)),
           const SizedBox(height: Space.sm),
           TextField(
             controller: _amount,
@@ -314,59 +330,66 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
             ),
           ),
           const SizedBox(height: Space.lg),
-          _accountPicker(income ? 'Reçu sur' : 'Payé avec', _account, (v) => setState(() => _account = v)),
-          const SizedBox(height: Space.lg),
-          if (income) ...[
-            Text('Catégorie', style: tt(context).labelMedium),
-            const SizedBox(height: Space.sm),
-            _categoryGrid(cats),
-          ] else
-            for (final (group, title) in [
-              (CategoryGroup.needs, 'Besoins · dépenses essentielles'),
-              (CategoryGroup.wants, 'Envies · dépenses non essentielles'),
-            ]) ...[
-              Text(title, style: tt(context).labelMedium),
+          if (_kind != TxKind.transfer) ...[
+            _accountPicker(income ? 'Reçu sur' : 'Payé avec', _account, (v) => setState(() => _account = v)),
+            const SizedBox(height: Space.lg),
+            if (income) ...[
+              Text('Catégorie', style: tt(context).labelMedium),
               const SizedBox(height: Space.sm),
-              _categoryGrid(cats.where((c) => c.group == group)),
-              const SizedBox(height: Space.md),
-            ],
-          const SizedBox(height: Space.lg),
-          TextField(controller: _label, decoration: const InputDecoration(labelText: 'Libellé (facultatif)')),
-          //Ajouter un champ pour la date de l'opération, par défaut aujourd'hui, mais modifiable.
-          const SizedBox(height: Space.lg),
-          TextField(
-            readOnly: true, // Empêche la saisie au clavier
-            controller: TextEditingController(
-              text: _date == null
-                  ? ''
-                  : '${_date!.day.toString().padLeft(2, '0')}/${_date!.month.toString().padLeft(2, '0')}/${_date!.year}',
+              _categoryGrid(cats),
+            ] else
+              for (final (group, title) in [
+                (CategoryGroup.needs, 'Besoins · dépenses essentielles'),
+                (CategoryGroup.wants, 'Envies · dépenses non essentielles'),
+              ]) ...[
+                Text(title, style: tt(context).labelMedium),
+                const SizedBox(height: Space.sm),
+                _categoryGrid(cats.where((c) => c.group == group)),
+                const SizedBox(height: Space.md),
+              ],
+            const SizedBox(height: Space.lg),
+            TextField(controller: _label, decoration: const InputDecoration(labelText: 'Libellé (facultatif)')),
+            //Ajouter un champ pour la date de l'opération, par défaut aujourd'hui, mais modifiable.
+            const SizedBox(height: Space.lg),
+            TextField(
+              readOnly: true, // Empêche la saisie au clavier
+              controller: TextEditingController(
+                text: _date == null
+                    ? ''
+                    : '${_date!.day.toString().padLeft(2, '0')}/${_date!.month.toString().padLeft(2, '0')}/${_date!.year}',
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Date',
+                suffixIcon: Icon(Icons.calendar_today_rounded),
+              ),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _date ?? DateTime.now(),
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null) {
+                  setState(() => _date = picked);
+                }
+              },
             ),
-            decoration: const InputDecoration(
-              labelText: 'Date',
-              suffixIcon: Icon(Icons.calendar_today_rounded),
+            const SizedBox(height: Space.md),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _planned,
+              onChanged: (v) => setState(() => _planned = v),
+              activeThumbColor: Tone.onLime,
+              activeTrackColor: Tone.lime,
+              title: Text('Opération prévue', style: tt(context).titleMedium),
+              subtitle: Text('Pas encore payée ou reçue : le solde réel ne change pas.', style: tt(context).bodyMedium),
             ),
-            onTap: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: _date ?? DateTime.now(),
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (picked != null) {
-                setState(() => _date = picked);
-              }
-            },
-          ),
-          const SizedBox(height: Space.md),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _planned,
-            onChanged: (v) => setState(() => _planned = v),
-            activeThumbColor: Tone.onLime,
-            activeTrackColor: Tone.lime,
-            title: Text('Opération prévue', style: tt(context).titleMedium),
-            subtitle: Text('Pas encore payée ou reçue : le solde réel ne change pas.', style: tt(context).bodyMedium),
-          ),
+          ] else ...[
+            const SizedBox(height: Space.lg),
+            _accountPicker('Transférer vers', _to, (v) => setState(() => _to = v)),
+            const SizedBox(height: Space.md),
+            Text('Un transfert entre vos comptes n\'est ni un revenu ni une dépense.', style: tt(context).labelMedium),
+          ],
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: Space.sm),
