@@ -374,11 +374,11 @@ class Store extends Notifier<AppState> {
   }
 
   /// Rewrites an operation (kind, amount, account, category, label, planned or not); date and debt link are kept.
-  void updateTx(String id, {required TxKind kind, required String accountId, required int amount,
+  void updateTx(String id, {required TxKind kind, required String accountId, String? toAccountId, required int amount,
       String? categoryId, String label = '', DateTime? date, required TxStatus status}) {
     final old = state.txs.firstWhere((t) => t.id == id);
     final tx = Tx(
-      id: id, kind: kind, accountId: accountId, toAccountId: old.toAccountId, amount: amount, fee: old.fee,
+      id: id, kind: kind, accountId: accountId, toAccountId: toAccountId, amount: amount, fee: old.fee,
       categoryId: categoryId, label: label, status: status, date: date ?? old.date, debtId: old.debtId,
       sync: SyncState.pending, version: old.version + 1,
     );
@@ -405,15 +405,15 @@ class Store extends Notifier<AppState> {
     unawaited(_saveOp(op).then((_) => syncNow()));
   }
 
-  void deleteAccount(String id) {
-    final dropped = state.queue.where((o) => o.recordId == id).toList();
-    for (final o in dropped) {
-      unawaited(_db?.remove('sync_queue', o.opId));
-    }
-    _docs.remove(id);
-    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
-    unawaited(_db?.remove('accounts', id));
-  }
+  // void deleteAccount(String id) {
+  //   final dropped = state.queue.where((o) => o.recordId == id).toList();
+  //   for (final o in dropped) {
+  //     unawaited(_db?.remove('sync_queue', o.opId));
+  //   }
+  //   _docs.remove(id);
+  //   state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
+  //   unawaited(_db?.remove('accounts', id));
+  // }
 
   Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
     if (state.mode == AppMode.demo) {
@@ -431,6 +431,15 @@ class Store extends Notifier<AppState> {
       });
       await _db?.put('accounts', j['id'] as String, j);
       state = state.copyWith(accounts: [...state.accounts, accountFromJson(j)]);
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    }
+  }
+
+  Future<String?> deleteAccount(String id) async {
+    try {
+      await _api.deleteAccount(id);
       return null;
     } on ApiException catch (e) {
       return e.message;
