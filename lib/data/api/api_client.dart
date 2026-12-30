@@ -106,6 +106,8 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> createAccount(Map<String, dynamic> body) => _call(() => dio.post('/accounts/', data: body));
+  
+  Future<Map<String, dynamic>> deleteAccount(String id) => _call(() => dio.delete('/accounts/$id/'));
 
   Future<Map<String, dynamic>> push(List<Map<String, dynamic>> operations) =>
       _call(() => dio.post('/sync/push/', data: {'operations': operations}));
