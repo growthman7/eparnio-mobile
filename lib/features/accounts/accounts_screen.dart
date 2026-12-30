@@ -29,7 +29,7 @@ class AccountsScreen extends ConsumerWidget {
         Text('Solde réel total', style: tt(context).labelMedium),
         Text(fcfa(s.realTotal), style: tt(context).displayMedium),
         const SizedBox(height: Space.xl),
-        for (final (i, a) in s.accounts.indexed)
+        for (final (i, a) in s.accounts.where((a) => !a.archived).indexed)
           FlipIn(
             key: ValueKey(a.id),
             index: i,
