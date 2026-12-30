@@ -60,7 +60,7 @@ class _FlipAccountState extends ConsumerState<_FlipAccount> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Supprimer le compte'),
+        title: const Text('Supprimer le compte', style: TextStyle(color: Colors.white)),
         content: const Text('Êtes-vous sûr de vouloir supprimer ce compte ?'),
         actionsAlignment: MainAxisAlignment.center,
         actions: [
