@@ -405,15 +405,18 @@ class Store extends Notifier<AppState> {
     unawaited(_saveOp(op).then((_) => syncNow()));
   }
 
-  // void deleteAccount(String id) {
-  //   final dropped = state.queue.where((o) => o.recordId == id).toList();
-  //   for (final o in dropped) {
-  //     unawaited(_db?.remove('sync_queue', o.opId));
-  //   }
-  //   _docs.remove(id);
-  //   state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
-  //   unawaited(_db?.remove('accounts', id));
-  // }
+  /// --- Accounts ---------------------------------------------------------------
+  void deleteAccount(String id) {
+    final dropped = state.queue.where((o) => o.recordId == id).toList();
+    for (final o in dropped) {
+      unawaited(_db?.remove('sync_queue', o.opId));
+    }
+    final op = SyncOp(opId: _uuid.v4(), recordId: id, entity: 'account', action: 'delete');
+    _docs.remove(id);
+    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
+    unawaited(_db?.remove('accounts', id));
+    unawaited(_saveOp(op).then((_) => syncNow()));
+  }
 
   Future<String?> createAccount({required String name, required AccountType type, required int initial, bool protectedReserve = false}) async {
     if (state.mode == AppMode.demo) {
@@ -431,15 +434,6 @@ class Store extends Notifier<AppState> {
       });
       await _db?.put('accounts', j['id'] as String, j);
       state = state.copyWith(accounts: [...state.accounts, accountFromJson(j)]);
-      return null;
-    } on ApiException catch (e) {
-      return e.message;
-    }
-  }
-
-  Future<String?> deleteAccount(String id) async {
-    try {
-      await _api.deleteAccount(id);
       return null;
     } on ApiException catch (e) {
       return e.message;
