@@ -413,7 +413,10 @@ class Store extends Notifier<AppState> {
     }
     final op = SyncOp(opId: _uuid.v4(), recordId: id, entity: 'account', action: 'delete');
     _docs.remove(id);
-    state = state.copyWith(accounts: state.accounts.where((x) => x.id != id).toList());
+    state = state.copyWith(
+      accounts: state.accounts.where((x) => x.id != id).toList(),
+      queue: [...state.queue.where((o) => o.recordId != id), op],
+    );
     unawaited(_db?.remove('accounts', id));
     unawaited(_saveOp(op).then((_) => syncNow()));
   }
